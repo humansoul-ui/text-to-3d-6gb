@@ -70,6 +70,11 @@ Never suggest merging these into one shared environment -- this conflict has alr
 - When debugging CUDA/nvcc/cuDNN errors, first check whether it matches one of the two known conflicts above before searching for a new explanation.
 - Always test network access before a `git clone` or external download; if the sandbox blocks it, say so explicitly rather than guessing, and ask me to run it manually in a regular terminal.
 
+## Evaluation Management
+- **Hunyuan3D-2mini is not deterministic by default** (it's a flow-matching/diffusion model; each call samples fresh noise unless seeded). Verified with 3 back-to-back runs on the reference test image at `guidance_scale`/steps defaults: with no seed, vertex/face counts differed between runs; with `generator=torch.Generator(device="cuda").manual_seed(42)`, all 3 runs produced byte-identical `.glb` output (same SHA256) and identical vertices/faces/signed volume.
+- **Seed = 42 is now the fixed standard for this project.** Every baseline/patched comparison run in weeks 6-7 (and any other script that samples from Hunyuan3D-2mini) must pass `generator=torch.Generator(device="cuda").manual_seed(42)` into the pipeline call -- see `scripts/test_hunyuan3d_generate.py` (`HUNYUAN3D_SEED` env var, default 42) for the reference pattern. Do not compare an unseeded run against a seeded one, and do not silently change the seed without flagging it to me first, since it would invalidate prior comparisons.
+- TripoSR is feed-forward and already fully deterministic (no seed needed) -- confirmed via identical mesh output across repeated runs on the same input.
+
 ## Time Management
 If I ask how progress is going, be honest about whether we're behind the current week's plan (per the "Proposed Method Chapter" file) or not, and if we are behind, suggest how to compress the remaining work.
 
