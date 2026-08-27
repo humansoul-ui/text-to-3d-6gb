@@ -1,0 +1,63 @@
+diff --git a/requirements.txt b/requirements.txt
+index c905bdb..d74a7e5 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -1,7 +1,11 @@
+ omegaconf==2.3.0
+ Pillow==10.1.0
+ einops==0.7.0
+-git+https://github.com/tatsy/torchmcubes.git
++# torchmcubes replaced with scikit-image (build requires system CUDA Toolkit
++# we don't have -- see CLAUDE.md). scikit-image is pulled in transitively by
++# rembg, listed explicitly here for reproducibility.
++# git+https://github.com/tatsy/torchmcubes.git
++scikit-image
+ transformers==4.35.0
+ trimesh==4.0.5
+ rembg
+diff --git a/tsr/models/isosurface.py b/tsr/models/isosurface.py
+index 076321b..7b5979c 100644
+--- a/tsr/models/isosurface.py
++++ b/tsr/models/isosurface.py
+@@ -3,7 +3,7 @@ from typing import Callable, Optional, Tuple
+ import numpy as np
+ import torch
+ import torch.nn as nn
+-from torchmcubes import marching_cubes
++from skimage.measure import marching_cubes
+ 
+ 
+ class IsosurfaceHelper(nn.Module):
+@@ -42,11 +42,27 @@ class MarchingCubeHelper(IsosurfaceHelper):
+         level: torch.FloatTensor,
+     ) -> Tuple[torch.FloatTensor, torch.LongTensor]:
+         level = -level.view(self.resolution, self.resolution, self.resolution)
+-        try:
+-            v_pos, t_pos_idx = self.mc_func(level.detach(), 0.0)
+-        except AttributeError:
+-            print("torchmcubes was not compiled with CUDA support, use CPU version instead.")
+-            v_pos, t_pos_idx = self.mc_func(level.detach().cpu(), 0.0)
++        # skimage.measure.marching_cubes is CPU/numpy-only; replaces torchmcubes
++        # (see third_party/TripoSR/tsr/models/isosurface.py history / CLAUDE.md
++        # for why). Coordinate axis order and normalization to [0,1] below are
++        # carried over from the torchmcubes-based code and are UNVERIFIED for
++        # skimage's convention -- empirically tested against a real mesh output.
++        v_pos_np, t_pos_idx_np, _normals, _values = self.mc_func(
++            level.detach().cpu().numpy(), level=0.0
++        )
++        v_pos = torch.from_numpy(v_pos_np.copy()).to(torch.float32)
++        t_pos_idx = torch.from_numpy(t_pos_idx_np.copy().astype(np.int64)).to(
++            torch.long
++        )
++        # Verified (2026-08-27) against a real TripoSR mesh via signed volume
++        # (mesh.volume): the [2,1,0] axis permute below alone already yields a
++        # correctly outward-oriented mesh (positive signed volume, watertight).
++        # An earlier attempt to also reverse t_pos_idx here was WRONG -- it
++        # flipped a correct mesh inside-out (signed volume went positive ->
++        # negative). Do not add a face-index reversal here without re-checking
++        # mesh.volume's sign directly; trimesh's fix_normals() "did it change
++        # anything" is NOT a reliable signal for this (it reported a change on
++        # both the correct and the incorrect version).
+         v_pos = v_pos[..., [2, 1, 0]]
+         v_pos = v_pos / (self.resolution - 1.0)
+         return v_pos.to(level.device), t_pos_idx.to(level.device)

@@ -1,0 +1,48 @@
+# Model weights & checkpoints
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.bin
+checkpoints/
+
+# 3D assets
+*.glb
+*.gltf
+*.obj
+*.fbx
+*.ply
+*.stl
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# Outputs / results / cache
+outputs/
+results/*
+!results/.gitkeep
+.cache/
+wandb/
+mlruns/
+
+# Environment / secrets
+.env
+*.token
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+
+# Vendored third-party repos (each is its own git clone; not tracked as a
+# submodule -- reproduced via patches/README.md instead, see MODELS.md too)
+third_party/TripoSR/
+third_party/Hunyuan3D-2/

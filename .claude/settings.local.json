@@ -1,0 +1,22 @@
+{
+  "sandbox": {
+    "network": {
+      "allowedDomains": [
+        "huggingface.co",
+        "hf.co",
+        "cdn-lfs.huggingface.co",
+        "cdn-lfs-us-1.hf.co",
+        "cdn-lfs-eu-1.hf.co",
+        "cas-server.xethub.hf.co",
+        "cas-bridge.xethub.hf.co",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "codeload.github.com",
+        "github.com",
+        "repo.anaconda.com",
+        "download.pytorch.org",
+        "pypi.nvidia.com"
+      ]
+    }
+  }
+}
