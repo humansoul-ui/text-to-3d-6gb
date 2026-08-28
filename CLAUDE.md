@@ -41,19 +41,22 @@ User prompt (Persian/English)
 - **Local:** Lenovo Legion laptop, GTX 1660Ti (6GB VRAM, Turing architecture / Compute Capability 7.5), 32GB RAM, WSL2 Ubuntu 22.04
 - **Cloud:** Google Colab free tier (T4, 16GB) -- only for stages that officially need more than 6GB (e.g., texture generation)
 
-### Four separate Python virtual environments (venv, not conda -- due to the transformers version conflict between TripoSR and LLaVA-OneVision)
+### Five separate Python virtual environments (virtualenv, not `python3 -m venv` -- `ensurepip` is missing on this box; not conda -- due to the transformers version conflict between TripoSR and LLaVA-OneVision)
 | Env | Used for | Version note |
 |---|---|---|
 | `triposr` | TripoSR | `transformers==4.35.0` (pinned by the repo's own requirements.txt) |
 | `hunyuan3d` | Hunyuan3D-2mini | No hard pin, but keep isolated anyway |
 | `mllm` | LLaVA-OneVision + prompt refinement | Needs `transformers>=4.45.0`; currently installed: `5.15.1` |
 | `sdturbo` | SD-Turbo / SDXL-Turbo | Needs `transformers>=4.45.0` (installed: `5.15.1`), `diffusers==0.40.0` |
+| `mask` | rembg background removal (pipeline stage 3) | `rembg[cpu]==2.0.69`, `numpy<2`; CPU-only onnxruntime (no CUDA provider) -- deliberately isolated so onnxruntime can never collide with the GPU envs' torch/numpy. Recreate: `virtualenv envs/mask && envs/mask/bin/pip install "rembg[cpu]==2.0.69" "numpy<2"`. Model file `~/.u2net/u2net.onnx` already present. |
 
-Never suggest merging these into one shared environment -- this conflict has already been confirmed in practice. Always use `rembg[cpu]`, never `rembg[gpu]` (known cuDNN version conflict between onnxruntime-gpu and the CUDA libraries bundled with pip-installed torch).
+Never suggest merging these into one shared environment -- this conflict has already been confirmed in practice. Always use `rembg[cpu]`, never `rembg[gpu]` (known cuDNN version conflict between onnxruntime-gpu and the CUDA libraries bundled with pip-installed torch). Each venv self-ignores via an `envs/<name>/.gitignore` containing `*` (virtualenv writes it), so no env is in git -- they are reproduced from these notes.
 
 **Actual install note:** `torch==2.13.0+cu130` was installed from plain PyPI (not the dedicated pytorch.org index, which was unreachable in this tool's sandbox). This CUDA 13 build is confirmed compatible with the GTX 1660Ti (Turing) -- verified separately, no need to re-litigate this.
 
 **Network sandbox note:** during setup, some domains (anaconda.com, GitHub Releases, the pytorch.org package index) were unreachable from inside this tool's sandbox even though they work fine in a plain terminal. If a `git clone` or download fails unexpectedly, don't assume the URL or resource is wrong -- say explicitly that it may be a sandbox network restriction and ask me to run that one command manually in a regular terminal outside Claude Code.
+
+**WSL2 large-download failure pattern (recurring, already diagnosed -- do not re-investigate from scratch):** large *weight-file* downloads from the Hugging Face / GitHub CDNs fail from inside Claude Code's sandbox on this machine -- TLS handshake timeouts or mid-transfer connection resets on the big file, while small config/metadata files from the same host succeed in the same session. Hypotheses that were checked and are confirmed **NOT** the cause: wrong URL / repo id, missing auth token, the sandbox allowlist missing the domain (it was added -- no change), the download mechanism (`hf` CLI vs `hf_hub_download` vs the Xet fast-path all fail identically), and retry/resume. **The only resolution that works: download the file from a normal browser outside WSL/Claude Code, drop it into the target directory, and point the script at that local path.** `MODELS.md` records exactly which files this was done for and where they go. When a new large download fails, go straight to the manual-browser route -- tell me the file, the URL, and the destination path -- instead of re-testing the automated paths.
 
 ### VRAM management in every script
 - Before any script that loads a heavy model, state the approximate VRAM it will use.
@@ -61,8 +64,23 @@ Never suggest merging these into one shared environment -- this conflict has alr
 - If an estimate exceeds ~5GB, warn me and suggest quantization / attention slicing / batch size 1.
 - ⚠️ Hunyuan3D-2mini shape-only inference peaks at ~5.6GB (92% of 6GB card) on the reference test image. Almost no headroom left -- do not run any other GPU process concurrently, and treat this as the tightest stage in the pipeline for future patch work (e.g., Sparse Conditioning in week 4 will need to be VRAM-neutral, not additive, at this stage).
 
+### Measured VRAM -- baseline pipeline (`scripts/run_baseline.py`, prompt "a red ceramic vase", TripoSR backbone, seed 42)
+Each stage is its own subprocess; only one is resident at a time, so the pipeline peak is the max single stage, not the sum.
+| Stage | torch allocated | torch reserved | nvidia-smi system peak |
+|---|---|---|---|
+| (2) SD-Turbo t2i (fp32 UNet+VAE) | 5076 MiB | 5844 MiB | **5889 MiB / 6144** |
+| (3) rembg mask | 0 (CPU env) | 0 | ~150 MiB (idle) |
+| (4) TripoSR i23d | 2507 MiB | 3240 MiB | 3667 MiB |
+| (5) TripoSR multi-view render (6 views) | 2198 MiB | 2494 MiB | 2921 MiB |
+
+- ⚠️ **The tightest baseline stage is (2) SD-Turbo, not the image-to-3D stage** -- the week-1 fp32 stabilisation (whole UNet + VAE cast to fp32 to dodge the GTX 1660Ti fp16-black-image bug) costs ~5.8GB, leaving only ~250 MiB free. It runs, but do not launch any other GPU process during stage (2). If this ever OOMs, the first lever is `pipe.enable_attention_slicing()` + `pipe.enable_vae_slicing()` on the SD-Turbo pipe (not yet applied -- would need to be re-validated against the fp16-black-image bug first, so flag it before changing).
+- The i23d + render stages sit comfortably in budget -- this is the headroom margin the week-4 Sparse Conditioning patch is expected to consume.
+
 ## How to Work With Me on This Project
-- Follow this folder structure: `pipeline/prompt_refiner`, `pipeline/t2i`, `pipeline/mask`, `pipeline/i23d`, `pipeline/verifier`, `envs/`, `scripts/eval/`, `results/`, `baseline/` (the no-patch baseline version must always be kept untouched for final comparison).
+- Follow this folder structure: `pipeline/prompt_refiner`, `pipeline/t2i`, `pipeline/mask`, `pipeline/i23d`, `pipeline/render`, `pipeline/verifier`, `envs/`, `scripts/eval/`, `results/`, `baseline/` (the no-patch baseline version must always be kept untouched for final comparison).
+- Vendored `third_party/` repos (`TripoSR`, `Hunyuan3D-2`) are un-tracked git clones: any local edit inside them must be captured as a patch under `patches/` -- see `patches/README.md` for the current patch list and the re-apply procedure after a fresh clone.
+- Model weights are gitignored. Where each one comes from on a fresh checkout, and which ones needed a manual browser download, is documented in `MODELS.md`.
+- The no-patch baseline is `scripts/run_baseline.py` (stages 2->3->4->5, each in its own venv subprocess, data passed via files under `results/baseline/<run_id>/`). Args: `--prompt` (required), `--backbone {triposr,hunyuan3d}` default `triposr`, `--seed` default 42. Patches added in later weeks must be opt-in flags on top of this, leaving the default invocation byte-for-byte the baseline.
 - Code and comments in English; discussion and explanations with me in Persian.
 - Each patch must be independently toggleable (a flag or config option) so ablation studies stay simple.
 - Before writing a large amount of code, outline the structure in a short message first and get my confirmation.
@@ -74,6 +92,15 @@ Never suggest merging these into one shared environment -- this conflict has alr
 - **Hunyuan3D-2mini is not deterministic by default** (it's a flow-matching/diffusion model; each call samples fresh noise unless seeded). Verified with 3 back-to-back runs on the reference test image at `guidance_scale`/steps defaults: with no seed, vertex/face counts differed between runs; with `generator=torch.Generator(device="cuda").manual_seed(42)`, all 3 runs produced byte-identical `.glb` output (same SHA256) and identical vertices/faces/signed volume.
 - **Seed = 42 is now the fixed standard for this project.** Every baseline/patched comparison run in weeks 6-7 (and any other script that samples from Hunyuan3D-2mini) must pass `generator=torch.Generator(device="cuda").manual_seed(42)` into the pipeline call -- see `scripts/test_hunyuan3d_generate.py` (`HUNYUAN3D_SEED` env var, default 42) for the reference pattern. Do not compare an unseeded run against a seeded one, and do not silently change the seed without flagging it to me first, since it would invalidate prior comparisons.
 - TripoSR is feed-forward and already fully deterministic (no seed needed) -- confirmed via identical mesh output across repeated runs on the same input.
+
+## Backbone Decision Rationale (baseline defaults to TripoSR, not Hunyuan3D-2mini)
+Recorded here for the related-work chapter and the defense. `scripts/run_baseline.py --backbone {triposr,hunyuan3d}` keeps both paths available; the default is `triposr`.
+
+1. **VRAM.** TripoSR: ~6GB per its official README, measured 62% (3,839 MiB) in week 1. Hunyuan3D-2mini: ~5GB per community docs, measured 92% (5,635 MiB) in week 1. The gap holds across both the documented figures and our own measurement, so it is inherent model behaviour, not measurement noise. On the 6GB card Hunyuan3D leaves only ~500MB of headroom.
+2. **Architecture / patch cost.** TripoSR is a single-forward-pass LRM with one well-defined cross-attention site (the decoder attending over DINOv1 tokens) -- Sparse Conditioning masks once. Hunyuan3D-DiT is a flow-matching diffusion model with dual-stream blocks across 21 layers -- masking would have to be re-applied at every denoising step. That complexity is disproportionate to the one-week budget for contribution patch #2 (Sparse Conditioning), which directly modifies this backbone and must stay VRAM-neutral.
+3. **Rendering.** TripoSR ships an internal NeRF renderer (`model.render`, configurable `n_views`), so multi-view rendering is in-process. Hunyuan3D-2mini has none and would need a separate standalone mesh renderer (driver/EGL risk on WSL2); that path is deferred to week 7.
+
+**Explicit trade-off (must be reported, not hidden):** external evidence indicates Hunyuan3D generally produces higher geometry/texture quality than TripoSR. This quality reduction is a deliberate, accepted cost of the points above and must be reported in the week-7 comparison table, where Hunyuan3D stays reachable via `--backbone hunyuan3d`.
 
 ## Time Management
 If I ask how progress is going, be honest about whether we're behind the current week's plan (per the "Proposed Method Chapter" file) or not, and if we are behind, suggest how to compress the remaining work.
