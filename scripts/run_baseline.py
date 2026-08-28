@@ -15,9 +15,15 @@ This script is stdlib-only -- run it with any python3 from a fresh shell:
     python3 scripts/run_baseline.py --prompt "a red ceramic vase"
 
 CLI:
-    --prompt    (required)  raw user prompt, passed to stage (2) unmodified
-    --backbone  triposr (default) | hunyuan3d
-    --seed      42 (default)
+    --prompt        (required)  raw user prompt
+    --backbone      triposr (default) | hunyuan3d
+    --seed          42 (default)
+    --use-refiner   OFF by default. When OFF the run is byte-for-byte the week-2
+                    baseline (raw --prompt goes straight into stage (2), no extra
+                    subprocess, no extra files). When ON, stage (1) LLM Prompt
+                    Refiner (Patch #3, envs/refiner, Qwen3-1.7B, greedy) rewrites
+                    the prompt; both raw and refined text are saved in the run dir
+                    and the refined sentence feeds stage (2).
 """
 
 import argparse
@@ -32,6 +38,7 @@ import time
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 ENV_PY = {
+    "refiner": os.path.join(PROJECT_ROOT, "envs", "refiner", "bin", "python"),
     "sdturbo": os.path.join(PROJECT_ROOT, "envs", "sdturbo", "bin", "python"),
     "mask": os.path.join(PROJECT_ROOT, "envs", "mask", "bin", "python"),
     "triposr": os.path.join(PROJECT_ROOT, "envs", "triposr", "bin", "python"),
@@ -165,6 +172,9 @@ def main():
     ap.add_argument("--prompt", required=True)
     ap.add_argument("--backbone", choices=["triposr", "hunyuan3d"], default="triposr")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--use-refiner", action="store_true",
+                    help="Enable stage (1) LLM Prompt Refiner (Patch #3). "
+                         "Default OFF = week-2 baseline behaviour, unchanged.")
     args = ap.parse_args()
 
     ts = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -181,14 +191,39 @@ def main():
     log.write(
         f"baseline run\nrun_id : {run_id}\nprompt : {args.prompt}\n"
         f"backbone: {args.backbone}\nseed   : {args.seed}\n"
+        f"use_refiner: {args.use_refiner}\n"
         f"started: {_dt.datetime.now().isoformat(timespec='seconds')}\n"
     )
     log.flush()
 
     summary = {}
+
+    # ---- stage (1) LLM Prompt Refiner (Patch #3) -- opt-in -----------------
+    # OFF (default): effective_prompt IS args.prompt, no subprocess, no files
+    # written -> the run is byte-for-byte identical to the week-2 baseline.
+    effective_prompt = args.prompt
+    if args.use_refiner:
+        refined_txt = os.path.join(run_dir, "prompt_refined.txt")
+        with open(os.path.join(run_dir, "prompt_raw.txt"), "w", encoding="utf-8") as f:
+            f.write(args.prompt + "\n")
+        print("VRAM note: stage (1) refiner loads Qwen3-1.7B fp16 (~4.3-4.6GB peak, "
+              "isolated). Not concurrent with SD-Turbo.")
+        summary["refiner"] = run_stage(
+            "refiner (1) prompt refinement", "refiner",
+            "pipeline/prompt_refiner/refine.py",
+            ["--prompt", args.prompt, "--output", refined_txt], log,
+        )
+        with open(refined_txt, encoding="utf-8") as f:
+            effective_prompt = f.read().strip()
+        banner = (f"[refiner] raw     : {args.prompt}\n"
+                  f"[refiner] refined : {effective_prompt}\n")
+        print(banner.rstrip())
+        log.write("\n" + banner)
+        log.flush()
+
     summary["t2i"] = run_stage(
         "t2i (2) text-to-image", "sdturbo", "pipeline/t2i/generate.py",
-        ["--prompt", args.prompt, "--output", image_png, "--seed", str(args.seed)], log,
+        ["--prompt", effective_prompt, "--output", image_png, "--seed", str(args.seed)], log,
     )
     summary["mask"] = run_stage(
         "mask (3) background removal", "mask", "pipeline/mask/remove_bg.py",

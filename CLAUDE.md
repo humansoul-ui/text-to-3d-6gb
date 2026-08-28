@@ -12,7 +12,7 @@ You are my implementation assistant, not a literature-review assistant. This pro
 
 ```
 User prompt (Persian/English)
-  -> (1) LLM Prompt Refiner [env: mllm]
+  -> (1) LLM Prompt Refiner [env: refiner]   (Patch #3; opt-in via --use-refiner)
   -> (2) Text-to-Image: SD-Turbo / SDXL-Turbo [env: sdturbo]
   -> (3) Foreground Mask: rembg[cpu]
   -> (4) Image-to-3D + Sparse Conditioning: TripoSR or Hunyuan3D-2mini [env: triposr / hunyuan3d]
@@ -46,7 +46,8 @@ User prompt (Persian/English)
 |---|---|---|
 | `triposr` | TripoSR | `transformers==4.35.0` (pinned by the repo's own requirements.txt) |
 | `hunyuan3d` | Hunyuan3D-2mini | No hard pin, but keep isolated anyway |
-| `mllm` | LLaVA-OneVision + prompt refinement | Needs `transformers>=4.45.0`; currently installed: `5.15.1` |
+| `mllm` | LLaVA-OneVision MLLM verifier (pipeline stage 6) | Needs `transformers>=4.45.0`; currently installed: `5.15.1` |
+| `refiner` | LLM Prompt Refiner -- Qwen3-1.7B (pipeline stage 1, Patch #3) | Qwen3 needs `transformers>=4.51.0`; pinned to `5.15.1` to match `mllm`/`sdturbo` (same proven `torch==2.13.0+cu130`). Deliberately its own venv (not `mllm`) so precision/version can move independently and the stage owns the whole card. Recreate: `virtualenv envs/refiner && envs/refiner/bin/pip install "torch==2.13.0" "transformers==5.15.1" accelerate safetensors`. Weights placed manually at `third_party/Qwen3-1.7B/` -- see `MODELS.md`. |
 | `sdturbo` | SD-Turbo / SDXL-Turbo | Needs `transformers>=4.45.0` (installed: `5.15.1`), `diffusers==0.40.0` |
 | `mask` | rembg background removal (pipeline stage 3) | `rembg[cpu]==2.0.69`, `numpy<2`; CPU-only onnxruntime (no CUDA provider) -- deliberately isolated so onnxruntime can never collide with the GPU envs' torch/numpy. Recreate: `virtualenv envs/mask && envs/mask/bin/pip install "rembg[cpu]==2.0.69" "numpy<2"`. Model file `~/.u2net/u2net.onnx` already present. |
 
@@ -111,6 +112,146 @@ Recorded here for the related-work chapter and the defense. `scripts/run_baselin
 3. **Rendering.** TripoSR ships an internal NeRF renderer (`model.render`, configurable `n_views`), so multi-view rendering is in-process. Hunyuan3D-2mini has none and would need a separate standalone mesh renderer (driver/EGL risk on WSL2); that path is deferred to week 7.
 
 **Explicit trade-off (must be reported, not hidden):** external evidence indicates Hunyuan3D generally produces higher geometry/texture quality than TripoSR. This quality reduction is a deliberate, accepted cost of the points above and must be reported in the week-7 comparison table, where Hunyuan3D stays reachable via `--backbone hunyuan3d`.
+
+## Prompt Refiner (Patch #3) -- added week 3
+
+Pipeline stage (1). Enriches the raw user prompt before Text-to-Image. Opt-in:
+`scripts/run_baseline.py --use-refiner` (default OFF).
+
+- **Model:** `Qwen/Qwen3-1.7B`, weights placed manually at `third_party/Qwen3-1.7B/`
+  (SHA256 of both safetensors shards verified against the HF LFS oids -- see `MODELS.md`).
+  Loaded in plain **fp16** (`torch_dtype=torch.float16`): **no bitsandbytes, no
+  quantisation, no new dependency.**
+- **Why fp16 is safe here (isolated-stage VRAM analysis):** every pipeline stage
+  runs as its own venv subprocess and only one model is resident at a time, so
+  this stage has the entire 6144 MiB card to itself and is never co-resident with
+  SD-Turbo. Measured peak: **~3.4GB** (litmus, single pass: reserved 3386 /
+  allocated 3345 MiB; two-stage fa->en: reserved 3520 / allocated 3419 MiB) --
+  ~2.6GB headroom. The refiner is therefore *not* a pipeline bottleneck; stage
+  (2) SD-Turbo at ~5.8GB still is.
+- **CPU escape hatch (not used):** `refine.py --device cpu` runs the model in fp32
+  on CPU. fp16 came back clean on the GTX 1660Ti (no NaN / garbage / repetition
+  loop, unlike the week-1 fp16 SD-Turbo black-image bug), so this stays unused.
+  Switching the pipeline default to CPU is an architecture decision -- do not apply
+  it without sign-off; the flag just makes it a one-liner if that call is ever made.
+- **venv:** `envs/refiner` (own venv, not `mllm`). Qwen3 needs `transformers>=4.51.0`;
+  pinned to `5.15.1` to match `mllm`/`sdturbo` on the same proven `torch==2.13.0+cu130`.
+- **Decoding: greedy + `repetition_penalty=1.2`** -- `do_sample=False`, `num_beams=1`,
+  `max_new_tokens=64` (24 for the translation pass). Greedy is for reproducibility
+  (byte-identical output across two independent runs, verified for both an English
+  and a Persian input). `repetition_penalty` is a deterministic logit transform, not
+  sampling -- it was added in week 3 to kill greedy stutters like "wooden wooden box"
+  / "ceramic ceramic bowl" seen in the first 24-prompt comparison, and it removed
+  every one of them without breaking determinism. Qwen3's hybrid **reasoning is
+  disabled** (`enable_thinking=False`) so there is no `<think>` trace.
+- **Two-stage prompt handling (week 3):** Qwen3-1.7B enriches English well but
+  mistranslates less-common Persian objects when asked to translate *and* enrich in
+  one shot ("آچار فرانسه" -> "French croissant"). So:
+  - **(1a) translate** -- if the raw prompt contains Persian/Arabic script,
+    a separate translation-only pass (`system_prompt_translate.txt`, literal
+    fa->en of the noun phrase, no enrichment) runs first on the same loaded model.
+  - **(1b) enrich** -- `system_prompt.txt` on the English text (translated, or the
+    raw prompt if it was already English).
+  Two sequential `generate()` calls on one model -- no extra venv, no extra
+  download, VRAM unchanged. Object-identity rules (e.g. "شمعدان" = candle holder,
+  not a candle) live in **both** system prompts, since stage (1a) is now what fixes
+  the object identity.
+- **System prompts** (`pipeline/prompt_refiner/system_prompt.txt` +
+  `system_prompt_translate.txt`, both version-controlled and citable): enrichment
+  adds only attributes the user left unspecified (material, colour if unstated,
+  style, finish), never changes or contradicts a stated attribute, and outputs one
+  static single-object English sentence on a plain background (rembg strips it at
+  stage 3).
+- **Defensive fallback (both passes):** `refine.py` checks each pass's output for
+  empty / too short / no Latin letters / refusal / **degenerate word repetition**
+  (shared `pipeline/prompt_refiner/repetition_check.py`, also used by the litmus
+  test). If the *translation* pass produces junk it falls back immediately -- a
+  broken translation is never fed to enrichment. On any fallback `refine.py` writes
+  the **raw prompt verbatim**, prints `[REFINER] WARN ... reason=...`, and still
+  exits 0. The refiner can never break the pipeline.
+- **Flag contract:** with `--use-refiner` **OFF**, `effective_prompt` *is*
+  `args.prompt`, no refiner subprocess runs and no extra files are written --
+  regression-verified: `image.png` / `image_masked.png` / `mesh.obj` SHA256 are
+  byte-identical to the week-2 "a red ceramic vase" baseline
+  (`e02c279b… / 9dfb2f62… / 27bced1d…`), `mesh.volume=+0.1445`, watertight.
+  With the flag ON, the run dir also gets `prompt_raw.txt` + `prompt_refined.txt`.
+- **Litmus (`scripts/test_refiner_litmus.py`):** fp16 on the GTX 1660Ti is clean --
+  no NaN/Inf logits, no garbage, no repetition loop, on English and Persian probes.
+- **Cosmetic:** `run_baseline.py`'s `_slug` and `refiner_compare.py`'s slug strip
+  non-ASCII, so a Persian-prompt run dir is named `...-triposr-prompt` / `NN_p`.
+  Harmless (numbered/timestamped), not worth a fix.
+
+### Qualitative result of the 24-prompt raw-vs-refined comparison (week 3)
+
+Tool: `scripts/eval/refiner_compare.py` (+ `refiner_prompts.txt`,
+`refiner_prompts_fa.txt`) runs stage (2) SD-Turbo with and without the refiner,
+seed 42, and builds a raw-vs-refined contact sheet. Outputs under
+`results/eval/refiner_week3/<ts>/`.
+
+**English input (12 prompts): clear win.** ~9/12 were meaningfully enriched
+(material, shape, finish, "single object on plain background") with **zero**
+prompts made worse and no stated attribute contradicted. The two weak cases were
+mild: "a bookshelf" gained a second object ("a small book on it"), "a wine glass"
+got a slightly self-contradictory "clear blue". Best-improved families: bare
+single-noun prompts (mug, vase, hammer, chair) and decorative objects.
+
+**Persian input (12 prompts): three iterations, all plateau at ~5/12 correct.**
+  1. *bare Qwen3-1.7B, translate+enrich in one call:* ~2 correct, ~8 produced a
+     semantically wrong object ("مبل تک‌نفره" -> a glass sphere, "آچار فرانسه" ->
+     a French croissant), plus greedy stutters ("wooden wooden box").
+  2. *+ few-shot in `system_prompt.txt` + `repetition_penalty=1.2`:* 5 correct,
+     2 near-miss, 5 wrong. Every stutter gone. "شمعدان", "اسب", "میز" fixed.
+  3. *+ separate fa->en translation pass (`system_prompt_translate.txt`), object-
+     identity rules mirrored into it:* 5 correct (میز, تخت‌خواب, آچار فرانسه, اسب,
+     گلدان تزئینی), 0 near-miss, 7 wrong.
+  The two-stage split's one durable, reproducible win is the **idiom** "آچار
+  فرانسه" -> "an adjustable wrench" (few-shot-anchored, wrong in every non-few-shot
+  run). Otherwise it is a wash vs iteration 2 -- it even regressed "شمعدان برنجی"
+  ("a brass candle holder" -> "a red candle") despite the mirrored rule.
+
+**Root cause of the residual Persian failures = model knowledge, not decoding or
+architecture.** Qwen3-1.7B simply does not know many everyday Persian object
+words; several failures are phonetic guesses ("کاسه سفالی" -> "a sandal case",
+"برنجی" -> "red"). Few-shot, repetition_penalty, and the two-stage restructuring
+each help a little but none closes this gap -- it needs a larger / more
+multilingual model, which is out of scope for week 3.
+
+**Three findings, and where each lands:**
+  - *Decoding repetition* ("wooden wooden"): **fixed** in week 3 via
+    `repetition_penalty=1.2` (deterministic; test (b) still byte-identical) and a
+    `degenerate_word_repetition` fallback check on both passes.
+  - *fa->en two-stage flow:* **kept.** Not because it beat iteration 2 on the
+    12-prompt score, but because it cleanly separates "translation was wrong" from
+    "enrichment was wrong" per prompt -- exactly the instrumentation
+    **Patch #11 (Persian-prompt evaluation, week 6)** needs. No further refiner
+    work is scheduled before then; Patch #11 activates and analyses this path.
+  - *1.7B Persian object-vocabulary gap:* **documented, deferred to Patch #11 /
+    week 6.** Until then, English prompts are the refiner's strong path; Persian
+    input with `--use-refiner` on is known-risky for less-common objects.
+
+**5 full pipelines with `--use-refiner`** (chair, mug, teapot, wall clock,
+گلدان تزئینی): all exit 0; `mesh.volume` finite & positive for all 5; 4/5
+watertight (mug = pre-existing week-2 TripoSR marching-cubes artifact, not a
+refiner effect). The refiner path does not harm downstream geometry.
+
+### Week 6 -- Planned: fa->en translation upgrade (Patch #11)
+
+Patch #3's current two-stage path uses **Qwen3-1.7B for the fa->en translation
+pass (1a)** -- a general chat model, not a dedicated translation model. That is
+the root cause of the ~5/12 ceiling on Persian prompts (a vocabulary-coverage
+gap, not a decoding or architecture problem).
+
+**Primary hypothesis for Patch #11:** replace **only stage (1a)** with a small
+dedicated translation model -- proposed **NLLB-200-distilled-600M** (~600M params;
+licence CC-BY-NC 4.0, non-commercial, fine for academic use) instead of Qwen3.
+Stage (1b) enrichment stays on Qwen3-1.7B: that stage already works well and
+needs instruction-following / controlled creativity, not broad lexical coverage.
+
+Evaluate this swap in week 6 against the **same 12 Persian prompts**
+(`scripts/eval/refiner_prompts_fa.txt`) plus the quantitative metrics
+(CLIP Score / ImageReward) that are in place by then. The two-stage refiner
+infrastructure already isolates stage (1a), so this is a drop-in change with no
+restructuring.
 
 ## Time Management
 If I ask how progress is going, be honest about whether we're behind the current week's plan (per the "Proposed Method Chapter" file) or not, and if we are behind, suggest how to compress the remaining work.

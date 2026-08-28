@@ -1,0 +1,14 @@
+# The 12 Persian prompts from refiner_prompts.txt, isolated for the week-3
+# re-run after the few-shot system prompt + repetition_penalty=1.2 change.
+یک میز چوبی
+مبل تک‌نفره
+یک تخت‌خواب یک‌نفره
+یک بشقاب
+کاسه سفالی
+یک قوری چای آبی‌رنگ
+آچار فرانسه
+یک پیچ‌گوشتی دوسو
+یک متر نواری فلزی
+یک شمعدان برنجی
+مجسمه‌ی یک اسب
+یک گلدان تزئینی با طرح گل

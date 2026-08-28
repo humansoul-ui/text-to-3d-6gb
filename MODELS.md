@@ -38,3 +38,44 @@ future, the automatic path (`MODEL_ID = "llava-hf/llava-onevision-qwen2-0.5b-ov-
 letting `transformers` download and cache it under
 `~/.cache/huggingface/hub/`) is simpler and should be preferred going forward
 -- this manual-file setup is a workaround, not the target end state.
+
+## `Qwen/Qwen3-1.7B`  (Prompt Refiner backbone, Patch #3)
+
+**Location:** `third_party/Qwen3-1.7B/`
+
+**Status:** to be placed **manually** from the browser -- same known WSL2
+large-download failure pattern as the LLaVA weights above (the
+`model-00001-of-00002.safetensors` shard is ~3.44 GB and the HF CDN large-file
+hosts drop the transfer from inside this sandbox). Small config/tokenizer files
+would succeed automatically, the big shard will not, so download the whole
+folder by hand.
+
+**Confirmed identifiers** (checked against the HF model page/API on
+2026-08-28): repo id `Qwen/Qwen3-1.7B`, `model_type: qwen3`,
+arch `Qwen3ForCausalLM`, native dtype bf16, `transformers_version: 4.51.0`
+minimum. Loaded here in **fp16** (`torch_dtype=torch.float16`), no
+quantisation.
+
+**On a fresh checkout, repopulate `third_party/Qwen3-1.7B/`:**
+
+1. Open https://huggingface.co/Qwen/Qwen3-1.7B/tree/main
+2. Download these files (browser UI, not `git clone` / `hf download` /
+   `huggingface_hub` -- those are the paths known to fail here) into
+   `third_party/Qwen3-1.7B/`:
+   - `config.json`
+   - `generation_config.json`
+   - `model-00001-of-00002.safetensors`   (~3.44 GB)
+   - `model-00002-of-00002.safetensors`   (~0.62 GB)
+   - `model.safetensors.index.json`
+   - `tokenizer.json`
+   - `tokenizer_config.json`
+   - `vocab.json`
+   - `merges.txt`
+   - `LICENSE`, `README.md`   (optional, nice to have)
+3. Verify: `envs/refiner/bin/python scripts/test_refiner_litmus.py`
+   (loads from this local path -- `refine.py` / the litmus test resolve
+   `third_party/Qwen3-1.7B` by default; `REFINER_MODEL_ID` env var overrides).
+
+Automatic path to prefer if the CDN ever becomes reachable here:
+`REFINER_MODEL_ID="Qwen/Qwen3-1.7B"` and let `transformers` cache it under
+`~/.cache/huggingface/hub/`.

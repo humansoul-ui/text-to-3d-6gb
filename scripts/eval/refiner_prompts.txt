@@ -1,0 +1,37 @@
+# Week-3 qualitative comparison prompts for the LLM Prompt Refiner (Patch #3).
+# One raw user prompt per line. Blank lines and lines starting with '#' ignored.
+# Mix of Persian and English; four object families (furniture / tableware /
+# tools / decorative). Some are deliberately terse (to see enrichment), some
+# already detailed (to check the refiner does not contradict stated attributes).
+
+# --- furniture ---
+a chair
+یک میز چوبی
+a bookshelf
+مبل تک‌نفره
+a bar stool with metal legs
+یک تخت‌خواب یک‌نفره
+
+# --- tableware / kitchen ---
+a mug
+یک بشقاب
+a teapot
+کاسه سفالی
+a wine glass
+یک قوری چای آبی‌رنگ
+
+# --- tools ---
+a hammer
+آچار فرانسه
+a hand saw
+یک پیچ‌گوشتی دوسو
+a cordless drill
+یک متر نواری فلزی
+
+# --- decorative ---
+a vase
+یک شمعدان برنجی
+a picture frame
+مجسمه‌ی یک اسب
+a decorative wall clock
+یک گلدان تزئینی با طرح گل
