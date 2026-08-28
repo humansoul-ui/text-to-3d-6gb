@@ -24,6 +24,11 @@ dist/
 .venv/
 venv/
 
+# Per-project virtualenvs (also each self-ignores via envs/<name>/.gitignore
+# containing '*'; this is the belt-and-suspenders root entry). Recreate from
+# the env table in CLAUDE.md.
+envs/
+
 # Outputs / results / cache
 outputs/
 results/*
