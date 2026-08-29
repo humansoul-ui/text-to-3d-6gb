@@ -53,6 +53,29 @@ def _resize_foreground(image: Image.Image, ratio: float) -> Image.Image:
     return Image.fromarray(fg)
 
 
+def _build_sparse_cond_mask(alpha_hw, cond_size=512, patch=16, threshold=0.1, device="cuda"):
+    """Sparse Conditioning (Patch #2). rembg alpha -> cross-attention keep-mask.
+
+    `alpha_hw`: foreground alpha as a float [0,1] array (H, W), taken AFTER
+    _resize_foreground so its geometry matches the RGB image DINO tokenizes.
+    Returns a (1, 1 + g*g) float tensor for TSR.forward(encoder_attention_mask=).
+    g = cond_size // patch = 32 for TripoSR (DINO ViT-B/16, 512px). A patch is
+    kept (1.0) if > `threshold` of its area is foreground; CLS (index 0) is
+    always kept. `threshold=0.1` and this exact construction are the week-4
+    litmus outcome -- see experiments/week4_sparse_cond_litmus*.py and the
+    "Sparse Conditioning (Patch #2)" section of CLAUDE.md. Do not tune here.
+    """
+    g = cond_size // patch
+    al = torch.from_numpy(np.ascontiguousarray(alpha_hw, dtype=np.float32))[None, None]
+    al = torch.nn.functional.interpolate(
+        al, (cond_size, cond_size), mode="bilinear", align_corners=False, antialias=True
+    )[0, 0].clamp_(0.0, 1.0)
+    frac = al.reshape(g, patch, g, patch).mean(dim=(1, 3))  # (g, g) per-patch fg fraction
+    patch_keep = (frac.reshape(-1) > threshold).float()
+    keep = torch.cat([torch.ones(1), patch_keep])  # CLS always kept
+    return keep.to(device=device, dtype=torch.float32).unsqueeze(0)  # (1, 1 + g*g)
+
+
 def _verify_mesh(path: str):
     import trimesh
 
@@ -88,8 +111,19 @@ def run_triposr(args):
     image = Image.fromarray((rgb * 255.0).astype(np.uint8))
     image.save(os.path.join(args.output_dir, "i23d_input.png"))
 
+    # Sparse Conditioning (Patch #2) -- opt-in. OFF: enc_mask stays None and the
+    # forward call is byte-for-byte the week-2 baseline. ON: background patch
+    # tokens get an additive -10000 bias in the decoder cross-attention (via the
+    # triposr_sparse_cond.patch pass-through in TSR.forward).
+    enc_mask = None
+    if getattr(args, "use_sparse_cond", False):
+        enc_mask = _build_sparse_cond_mask(a[:, :, 3], device=device)
+        kept, total = int(enc_mask.sum().item()), enc_mask.shape[1]
+        print(f"[SPARSE-COND] on: threshold=0.1  kept {kept}/{total} image tokens "
+              f"(CLS + {kept - 1} fg patches), dropped {total - kept}")
+
     with torch.no_grad():
-        scene_codes = model([image], device=device)
+        scene_codes = model([image], device=device, encoder_attention_mask=enc_mask)
 
     torch.save(scene_codes.detach().cpu(), os.path.join(args.output_dir, "scene_codes.pt"))
 
@@ -136,7 +170,14 @@ def main():
     ap.add_argument("--output-dir", required=True)
     ap.add_argument("--backbone", choices=["triposr", "hunyuan3d"], default="triposr")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--use-sparse-cond", action="store_true",
+                    help="Sparse Conditioning (Patch #2, triposr only): mask rembg "
+                         "background patch tokens out of the decoder cross-attention. "
+                         "Default OFF = week-2 baseline, unchanged.")
     args = ap.parse_args()
+
+    if args.use_sparse_cond and args.backbone != "triposr":
+        raise SystemExit("--use-sparse-cond is only implemented for --backbone triposr.")
 
     os.makedirs(args.output_dir, exist_ok=True)
     t0 = time.time()

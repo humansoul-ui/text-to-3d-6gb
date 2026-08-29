@@ -1,0 +1,29 @@
+diff --git a/tsr/system.py b/tsr/system.py
+index bcdb69b..3d6fa51 100644
+--- a/tsr/system.py
++++ b/tsr/system.py
+@@ -1,7 +1,7 @@
+ import math
+ import os
+ from dataclasses import dataclass, field
+-from typing import List, Union
++from typing import List, Optional, Union
+ 
+ import numpy as np
+ import PIL.Image
+@@ -95,6 +95,7 @@ class TSR(BaseModule):
+             List[torch.FloatTensor],
+         ],
+         device: str,
++        encoder_attention_mask: Optional[torch.Tensor] = None,
+     ) -> torch.FloatTensor:
+         rgb_cond = self.image_processor(image, self.cfg.cond_image_size)[:, None].to(
+             device
+@@ -114,6 +115,7 @@ class TSR(BaseModule):
+         tokens = self.backbone(
+             tokens,
+             encoder_hidden_states=input_image_tokens,
++            encoder_attention_mask=encoder_attention_mask,
+         )
+ 
+         scene_codes = self.post_processor(self.tokenizer.detokenize(tokens))

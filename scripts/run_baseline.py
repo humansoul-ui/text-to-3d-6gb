@@ -24,6 +24,11 @@ CLI:
                     Refiner (Patch #3, envs/refiner, Qwen3-1.7B, greedy) rewrites
                     the prompt; both raw and refined text are saved in the run dir
                     and the refined sentence feeds stage (2).
+    --use-sparse-cond  OFF by default. When OFF the run is byte-for-byte the week-2
+                    baseline. When ON (triposr backbone only), stage (4) masks the
+                    rembg background patch tokens out of the TripoSR decoder
+                    cross-attention (Patch #2, Sparse Conditioning); threshold 0.1,
+                    no extra files, no extra subprocess.
 """
 
 import argparse
@@ -175,7 +180,15 @@ def main():
     ap.add_argument("--use-refiner", action="store_true",
                     help="Enable stage (1) LLM Prompt Refiner (Patch #3). "
                          "Default OFF = week-2 baseline behaviour, unchanged.")
+    ap.add_argument("--use-sparse-cond", action="store_true",
+                    help="Enable Sparse Conditioning (Patch #2) in stage (4): mask "
+                         "rembg background patch tokens out of the TripoSR decoder "
+                         "cross-attention. triposr backbone only. Default OFF = "
+                         "week-2 baseline behaviour, unchanged.")
     args = ap.parse_args()
+
+    if args.use_sparse_cond and args.backbone != "triposr":
+        raise SystemExit("--use-sparse-cond is only implemented for --backbone triposr.")
 
     ts = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     run_id = f"{ts}-{args.backbone}-{_slug(args.prompt)}"
@@ -192,6 +205,7 @@ def main():
         f"baseline run\nrun_id : {run_id}\nprompt : {args.prompt}\n"
         f"backbone: {args.backbone}\nseed   : {args.seed}\n"
         f"use_refiner: {args.use_refiner}\n"
+        f"use_sparse_cond: {args.use_sparse_cond}\n"
         f"started: {_dt.datetime.now().isoformat(timespec='seconds')}\n"
     )
     log.flush()
@@ -229,10 +243,13 @@ def main():
         "mask (3) background removal", "mask", "pipeline/mask/remove_bg.py",
         ["--input", image_png, "--output", masked_png], log,
     )
+    i23d_args = ["--input", masked_png, "--output-dir", run_dir,
+                 "--backbone", args.backbone, "--seed", str(args.seed)]
+    if args.use_sparse_cond:
+        i23d_args.append("--use-sparse-cond")
     summary["i23d"] = run_stage(
         "i23d (4) image-to-3d", args.backbone, "pipeline/i23d/generate.py",
-        ["--input", masked_png, "--output-dir", run_dir,
-         "--backbone", args.backbone, "--seed", str(args.seed)], log,
+        i23d_args, log,
     )
 
     if args.backbone == "triposr":

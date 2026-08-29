@@ -253,6 +253,75 @@ Evaluate this swap in week 6 against the **same 12 Persian prompts**
 infrastructure already isolates stage (1a), so this is a drop-in change with no
 restructuring.
 
+## Sparse Conditioning (Patch #2) -- added week 4
+
+Contribution patch #2. In TripoSR's triplane-decoder cross-attention, the rembg
+background patch tokens are masked out so the geometry is conditioned only on
+foreground DINO tokens. Opt-in: `scripts/run_baseline.py --use-sparse-cond`
+(default OFF, **triposr backbone only**).
+
+- **Injection site (single, well-defined):** `TSR.forward` -> `self.backbone`
+  (`Transformer1D`, 16 layers) -> each `BasicTransformerBlock.attn2`. The image
+  tokens entering cross-attention are `(B, 1025, 768)` = 1 CLS + 32x32 DINO
+  ViT-B/16 patch tokens (`cond_image_size=512`, patch 16). CLS is at index 0.
+- **Mechanism = Route A (attention-bias mask), decided in the week-4 handoff.**
+  A 2-D `{1=keep, 0=drop}` mask is passed as `encoder_attention_mask`;
+  `Transformer1D.forward` already converts it to a `(1 - mask) * -10000` additive
+  bias and threads it into all 16 layers. K/V are still projected for every
+  token -> **VRAM-neutral** (measured: i23d stage unchanged at ~3.7GB system /
+  3240MiB torch reserved, identical to baseline). Rejected alternatives:
+  physical token deletion from the K/V sequence (Route B -- marginal VRAM win,
+  batching complications, different semantics); zeroing K/V vectors (Route C --
+  *incorrect*, a zero key still gets a 0 logit and non-trivial uniform softmax
+  weight).
+- **Vendored-source change:** `patches/triposr_sparse_cond.patch` (3 lines in
+  `tsr/system.py`: `Optional` import + new `encoder_attention_mask` param +
+  pass-through to `self.backbone`). Same re-apply pattern as
+  `triposr_skimage_marching_cubes.patch`. **Not** a monkeypatch in pipeline
+  code. The mask itself is built in `pipeline/i23d/generate.py`
+  (`_build_sparse_cond_mask`, behind `--use-sparse-cond`).
+- **Mask construction (fixed -- do not tune):** take the rembg alpha *after*
+  `resize_foreground(0.85)` (same geometry the RGB sees), resize to 512 with
+  `interpolate(bilinear, antialias)`, 16x16 block-mean -> 32x32 per-patch
+  foreground fraction, **keep patch iff fraction > 0.1**; CLS always kept.
+  For "a red ceramic vase" seed 42: 314/1025 tokens kept (CLS + 313 patches).
+- **Why threshold 0.1 and not continuous / higher (week-4 litmus,
+  `experiments/week4_sparse_cond_litmus*.py`, single image "a red ceramic
+  vase"):** all masking variants are numerically stable (no NaN/Inf, fp32 *and*
+  fp16, even a 5-token extreme mask; the `-10000` bias is fp16-safe -- unlike
+  the week-1 SD-Turbo fp16 bug, this path is clean at the edges). The all-
+  foreground no-op mask is **byte-identical** to baseline (SHA `27bced1d…`).
+  But masking is a real intervention and **aggressive masking hurts structural
+  health**: it breaks watertightness and inflates `mesh.volume` 1.6-2.5x
+  (T=0.5: vol 2.2x, not watertight; T=0.9: vol 2.5x). The raw-continuous-
+  fraction mask is worse still -- the `(1-mask)*-10000` scale makes any
+  fraction below ~0.999 an effective hard drop *plus* partial suppression that
+  **collapses** the mesh (vol 0.22x, not watertight). **T=0.1** is the only
+  tested setting that stays watertight with the smallest deviation
+  (vol 1.58x, chamfer 0.092 vs baseline). Chosen for structural health only.
+- **Second-sample ablation ("a wooden chair with four curved legs", week-2
+  masked input, final config T=0.1 via `--use-sparse-cond`):** same direction of
+  effect as the vase, comparable magnitude. baseline v=26980 vol=0.01851
+  watertight (euler 0, the pre-existing genus-1 handle); sparse v=45084
+  (+67 %) vol=0.03317 (**1.79x**) watertight (euler -4 -- busier), chamfer
+  0.0476, 231/1025 tokens kept. So within the two samples tested the effect is
+  **not geometry-dependent**: masking background tokens consistently enlarges
+  and adds topological noise to the mesh (vol 1.58-1.79x, verts +67-69 %) while
+  T=0.1 keeps it watertight. Volume inflation was slightly larger on the chair.
+- **Structural health is a necessary-not-sufficient gate.** Whether Sparse
+  Conditioning actually *improves* output is deferred entirely to the week 6-7
+  quantitative ablation (CLIP Score / ImageReward / Accept rate). The week-4
+  litmus only confirmed the mechanism is stable and not structurally
+  destructive at T=0.1 (on both test samples). Do not re-tune the threshold or
+  mask formula before the week 6-7 numbers exist.
+- **Flag contract (regression-verified 3x):** with `--use-sparse-cond` OFF,
+  `image.png` / `image_masked.png` / `mesh.obj` SHA256 are byte-identical to the
+  week-2 "a red ceramic vase" baseline (`e02c279b… / 9dfb2f62… / 27bced1d…`),
+  `mesh.volume=+0.1445`, watertight. With the flag ON, stage (4) prints
+  `[SPARSE-COND] on: ...`; no extra files, no extra subprocess. ON output is
+  deterministic: full-orchestrator `mesh.obj` SHA `46127df9…` == the isolated
+  litmus `sparse_mesh_T0.1.obj`.
+
 ## Time Management
 If I ask how progress is going, be honest about whether we're behind the current week's plan (per the "Proposed Method Chapter" file) or not, and if we are behind, suggest how to compress the remaining work.
 

@@ -45,3 +45,41 @@ git -C third_party/TripoSR diff --stat
 ```
 
 which should show `requirements.txt` and `tsr/models/isosurface.py` modified.
+
+## `triposr_sparse_cond.patch`
+
+**What it does:** Adds an optional `encoder_attention_mask` parameter to
+`TSR.forward` in `tsr/system.py` and forwards it into `self.backbone(...)`.
+Three lines: `from typing import ... Optional ...`, the new parameter, and the
+new kwarg on the `self.backbone` call. Nothing else changes.
+
+**Why:** contribution Patch #2 (Sparse Conditioning, week 4). Background patch
+tokens from the rembg mask are removed from the triplane decoder's
+cross-attention by an additive large-negative bias on their key columns.
+`Transformer1D.forward` already accepts `encoder_attention_mask` (a 2-D
+`{1=keep, 0=drop}` mask, converted internally to a `(1 - mask) * -10000` bias
+and threaded into all 16 layers' `attn2`). The *only* thing missing upstream
+was that `TSR.forward` never passed such a mask through. This patch is that
+pass-through and nothing more -- the mask itself is built in
+`pipeline/i23d/generate.py` (`run_triposr`, behind `--use-sparse-cond`), not
+here. With no mask supplied the call is byte-for-byte identical to stock
+TripoSR (regression-checked: `--use-sparse-cond` OFF reproduces the week-2
+`mesh.obj` SHA `27bced1d…`).
+
+**Chosen mask form (week-4 litmus, `experiments/week4_sparse_cond_litmus*.py`):**
+binary keep-mask at foreground-fraction threshold **0.1** (a 32×32 patch is
+kept if >10 % of its area is object, computed by 16×16 pooling the resized
+alpha; CLS always kept). Continuous raw-fraction and higher thresholds were
+tested and rejected -- see the "Sparse Conditioning (Patch #2)" section in
+`CLAUDE.md`.
+
+### How to re-apply after a fresh clone
+
+```bash
+cd ~/projects/thesis-3d-project
+git -C third_party/TripoSR apply ../../patches/triposr_sparse_cond.patch
+```
+
+(apply *after* `triposr_skimage_marching_cubes.patch`; the two touch different
+files and do not conflict.) Verify with `git -C third_party/TripoSR diff --stat`
+-- it should now also list `tsr/system.py` modified.
