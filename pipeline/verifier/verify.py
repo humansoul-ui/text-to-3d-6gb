@@ -11,15 +11,18 @@ byte-identical x3, ~3.1GB reserved peak). The single {"accept": bool, "reason":
 str} JSON call was tried first and FAILED -- the 0.5B model rubber-stamped
 "accept" for every plausible mismatch. What works instead:
 
-  (a) IDENTITY question on a 2x3 montage of the 6 render views:
-      "What single object is shown in this image? Answer with one or two words."
-      -> string-match the answer against the object noun parsed from --prompt
-      (the refined English sentence stage (1) produced).
+  (a) IDENTITY question on a 2x3 montage of the 6 render views -- CLOSED-FORM:
+      "Which of these best matches the object in the image: [<KNOWN_OBJECTS>,
+      other]? Answer with exactly one word from this list." -> compare the
+      picked word against the object family parsed from --prompt (the refined
+      English sentence stage (1) produced). The earlier OPEN form ("what single
+      object is shown?") too often came back "Yes" on the 0.5B model, which then
+      defaulted to reject for no real reason (week-5 follow-up).
   (b) one ATTRIBUTE yes/no question per colour / material word explicitly
       present in --prompt: "Does the image show a <attr> <object>? Answer yes
       or no."
-  accept = identity_pass AND all(attribute_pass);  reason is built HERE in
-  Python, not taken from the model's free text.
+  accept = (identity_status == "pass") AND all(attribute_pass);  reason is
+  built HERE in Python, not taken from the model's free text.
 
 Why a montage and not 6 separate <image> tokens: 6 AnyRes images = ~8.9k tokens
 -> ~12.8GB reserved on the 6GB card (shared-memory thrash, ~240s/call). One
@@ -57,16 +60,14 @@ MODEL_ID = os.environ.get(
     os.path.join(PROJECT_ROOT, "third_party", "llava-onevision-qwen2-0.5b-ov-hf"),
 )
 
-# object nouns for this project's prompt families. Multi-word first so
-# "wall clock" wins over "clock". Matched as a substring of the lower-cased
-# refined prompt; the LAST word is the head noun the identity answer is
-# checked against.
+# The real evaluation object families (week 6-7). Deliberately NOT padded with
+# one-off / synthetic test objects -- anything outside this list legitimately
+# resolves to identity_status="unknown". Multi-word entries first so
+# "wall clock" wins over "clock" when matched as a substring of the lower-cased
+# refined prompt; the LAST word is both the head noun checked against the
+# identity answer and the closed-form choice shown to the model.
 KNOWN_OBJECTS = [
-    "wall clock", "candle holder", "desk lamp", "coffee table", "key holder",
-    "step ladder", "cooking pot", "vase", "chair", "clock", "mug", "teapot",
-    "kettle", "lamp", "table", "desk", "bowl", "bottle", "plate", "cup",
-    "hourglass", "ladder", "wrench", "wheelbarrow", "sunglasses", "horse",
-    "bed", "shelf", "bookshelf", "pot", "jar",
+    "wall clock", "vase", "chair", "clock", "mug", "teapot", "horse",
 ]
 COLORS = {
     "red", "orange", "yellow", "green", "blue", "purple", "violet", "pink",
@@ -80,8 +81,15 @@ MATERIALS = {
     "cast-iron",
 }
 
-IDENTITY_Q = ("What single object is shown in this image? "
-              "Answer with one or two words.")
+# Closed-form identity question (week-5 follow-up). The open question
+# ("What single object is shown?") too often came back "Yes" on the 0.5B model
+# -- a non-answer that then defaulted to reject and depressed the first-attempt
+# Accept rate for no real reason. Forcing a pick from KNOWN_OBJECTS + "other"
+# uses the same recipe that made the yes/no attribute questions reliable.
+IDENTITY_CHOICES = sorted({o.split()[-1] for o in KNOWN_OBJECTS})
+IDENTITY_Q = ("Which of these best matches the object in the image: ["
+              + ", ".join(IDENTITY_CHOICES)
+              + ", other]? Answer with exactly one word from this list.")
 ATTR_Q = "Does the image show a {attr} {obj}? Answer yes or no."
 
 
@@ -159,26 +167,32 @@ def ask(model, processor, montage, question, max_new_tokens):
     return processor.decode(out[0][in_len:], skip_special_tokens=True).strip()
 
 
-def _answer_names_known_object(id_norm):
-    return any(o in id_norm for o in KNOWN_OBJECTS)
+def _pick_choice(id_ans):
+    """Which IDENTITY_CHOICES word the model picked from the closed-form list,
+    or None (it answered 'other', 'Yes', or anything off-list)."""
+    words = re.findall(r"[a-z]+", id_ans.lower())
+    return next((c for c in IDENTITY_CHOICES if c in words), None)
 
 
 def verify(model, processor, montage, ref_prompt):
     """Decomposed verifier. identity_status is one of:
-      "pass"     -- prompt names a known object AND the model's answer matches it
-      "fail"     -- prompt names a known object, model named a DIFFERENT known one
-      "unknown"  -- prompt has no known object anchor, or the model's answer is
-                    not a known object word. Conservative default: reject, and
-                    skip the attribute questions (identity already failed)."""
+      "pass"     -- prompt names a known object AND the model picked its family
+      "fail"     -- prompt names a known object, model picked a DIFFERENT family
+      "unknown"  -- prompt has no known object anchor, or the model picked
+                    "other" / gave a non-answer. Conservative default: reject,
+                    and skip the attribute questions (identity already failed).
+
+    The identity question is closed-form (IDENTITY_Q: pick one of
+    IDENTITY_CHOICES + "other"). The open "what object is this?" form too often
+    returned "Yes" on the 0.5B model."""
     expected = parse_object(ref_prompt)          # str (KNOWN_OBJECTS entry) or None
 
     id_ans = ask(model, processor, montage, IDENTITY_Q, 8)
-    id_norm = id_ans.lower()
+    picked = _pick_choice(id_ans)                # IDENTITY_CHOICES word or None
 
-    if expected is None or not _answer_names_known_object(id_norm):
+    if expected is None or picked is None:
         identity_status = "unknown"
-    elif (expected.split()[-1] in id_norm
-          or any(w in id_norm for w in expected.split())):
+    elif expected.split()[-1] == picked:
         identity_status = "pass"
     else:
         identity_status = "fail"
@@ -199,11 +213,11 @@ def verify(model, processor, montage, ref_prompt):
     accept = (identity_status == "pass") and attribute_pass
 
     if identity_status == "unknown":
-        bits = [f"identity: unknown (model answered {id_ans!r}, not in known "
-                f"vocabulary) -- defaulting to reject"]
+        bits = [f"identity: unknown (model picked {id_ans!r}, not a known "
+                f"family) -- defaulting to reject"]
     else:
         bits = [f"identity: {identity_status} "
-                f"(answer {id_ans!r} vs expected {expected!r})"]
+                f"(picked {picked!r} vs expected {expected!r})"]
     for a in attrs:
         bits.append(f"{a['kind']}: {'pass' if a['passed'] else 'fail'} "
                     f"(asked '{a['attr']} {expected}?' -> {a['raw_answer']!r})")
@@ -215,7 +229,8 @@ def verify(model, processor, montage, ref_prompt):
 
     return {
         "accept": bool(accept), "reason": reason, "object": expected,
-        "identity_answer": id_ans, "identity_status": identity_status,
+        "identity_answer": id_ans, "identity_picked": picked,
+        "identity_status": identity_status,
         "identity_pass": identity_status == "pass",   # convenience for consumers
         "attributes": attrs, "attribute_pass": bool(attribute_pass),
         "prompt": ref_prompt,
@@ -268,8 +283,8 @@ def main():
         json.dump(res, f, ensure_ascii=False, indent=2)
 
     print(f"[VERIFY] prompt   : {args.prompt}")
-    print(f"[VERIFY] object   : {res['object']!r}   "
-          f"identity answer: {res['identity_answer']!r}  "
+    print(f"[VERIFY] object   : expected {res['object']!r}   "
+          f"raw answer {res['identity_answer']!r} -> picked {res['identity_picked']!r}  "
           f"=> {res['identity_status'].upper()}")
     for a in res["attributes"]:
         print(f"[VERIFY] {a['kind']:8s} '{a['attr']}' -> {a['raw_answer']!r}  "

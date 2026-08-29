@@ -346,30 +346,40 @@ based, not gradient-based"). Opt-in: `scripts/run_baseline.py --use-verify-loop`
   perception and its **direct binary yes/no comparison** are both fine; only the
   structured-JSON instruction-following head collapses. So stage (6) instead
   asks the shapes that work and computes the verdict in Python:
-    1. **Identity** (open question on the montage): *"What single object is
-       shown in this image? Answer with one or two words."* -> matched against
-       the object noun parsed from the **refined English prompt** (stage 1
-       output), via `KNOWN_OBJECTS` substring + head-word check.
+    1. **Identity** -- CLOSED-FORM multiple choice on the montage:
+       *"Which of these best matches the object in the image: [`<KNOWN_OBJECTS
+       family words>`, other]? Answer with exactly one word from this list."*
+       The picked word is compared to the object family parsed from the
+       **refined English prompt** (stage 1 output) via `parse_object()`.
+       The earlier **open** form (*"What single object is shown? Answer with one
+       or two words."*) too often came back `'Yes'` on the 0.5B model -- a
+       non-answer that then defaulted to reject and depressed the first-attempt
+       Accept rate for no real reason. Switching to closed form (same recipe
+       that made the yes/no attribute questions reliable) took the iter0 Accept
+       rate on the 8-prompt sample from **4/8 to 7/8** with the 9-case
+       regression still 9/9. It is a **replacement**, not an extra question.
     2. **Attributes** (one yes/no per colour/material word explicitly in the
        refined prompt, from fixed `COLORS` / `MATERIALS` lists): *"Does the
        image show a `<attr>` `<object>`? Answer yes or no."*
     3. `accept = (identity_status == "pass") AND all(attribute yes)`. The
        `reason` string is **built in `verify.py`**, never taken from the model's
-       free text. Example: `identity: pass (answer 'Chair' vs expected 'chair')
+       free text. Example: `identity: pass (picked 'chair' vs expected 'chair')
        | material: pass (asked 'wooden chair?' -> 'Yes')`.
 - **`identity_status` is three-valued: `pass` / `fail` / `unknown`.**
-  `unknown` = the refined prompt names no `KNOWN_OBJECTS` entry, OR the model's
-  answer is not a known object word. **Conservative default: `unknown` -> reject,
-  and the attribute questions are skipped** (identity already failed -- saves
+  `unknown` = the refined prompt names no `KNOWN_OBJECTS` entry, OR the model
+  picked `other` / off-list. **Conservative default: `unknown` -> reject, and
+  the attribute questions are skipped** (identity already failed -- saves
   calls). This replaced a week-5 bug where `parse_object()` fell back to the
   last token of the refined sentence, which -- since every refiner sentence ends
   "...under soft even studio lighting." -- was always `lighting`, so any
   out-of-vocabulary object was rejected with the nonsense reason `expected
   'lighting'` and fed a garbage `plastic lighting?` question back to the
-  refiner. `KNOWN_OBJECTS` is deliberately scoped to the **real week 6-7
-  evaluation object families** (vase, chair, clock, mug, teapot, horse, ...),
-  NOT padded to cover one-off test prompts -- an object outside the eval
-  families legitimately returns `unknown`.
+  refiner. `KNOWN_OBJECTS` is **the real week 6-7 evaluation object families
+  only** (`wall clock, vase, chair, clock, mug, teapot, horse` -- extend it as
+  new families enter the eval set, do NOT pad it with one-off / synthetic test
+  objects); `IDENTITY_CHOICES` (the words shown to the model) is auto-derived as
+  the set of last words. An object outside the families legitimately returns
+  `unknown`.
 - **Attribute-coverage limit (documented, deferred).** Only colour and material
   from fixed word lists are checked. Pattern / motif attributes such as
   "طرح گل" / "floral pattern" are NOT verified -- the vase family's refined
@@ -456,38 +466,39 @@ sanity sample so the reject/regenerate path has a denominator, NOT the
 quantitative Accept-rate figure (that is week 6-7 with CLIP Score /
 ImageReward on the full prompt set).
 
-Run `20260829-115225`, seed 42, TripoSR:
+Run `20260829-130718`, seed 42, TripoSR, **closed-form identity question**
+(the run `20260829-115225` with the earlier open question scored only 4/8 --
+see the history note below):
 
 | prompt | iter0 | after loop | note |
 |---|---|---|---|
 | a red ceramic vase | **accept** | accept (1 iter) | identity+colour+material all pass |
 | a wooden chair | **accept** | accept (1 iter) | |
 | a decorative wall clock | **accept** | accept (1 iter) | |
+| a mug | **accept** | accept (1 iter) | (open form: iter0 reject `'Yes'` -> needed iter1) |
+| a teapot | **accept** | accept (1 iter) | (open form: iter0 reject `'Yes'` -> needed iter1) |
+| a blue ceramic teapot | **accept** | accept (1 iter) | (open form: rejected at max iters -- `'Yes'` both times) |
 | a leather chair | **accept** | accept (1 iter) | refiner added "dark brown"; brown+leather both pass |
-| a mug | reject | accept (2 iters) | iter0 identity answer was `'Yes'` -> `unknown` -> reject; iter1 render -> `'Mug'` -> accept |
-| a teapot | reject | accept (2 iters) | same: iter0 identity answer `'Yes'`; iter1 -> `'Teapot'` |
-| a blue ceramic teapot | reject | **reject (max iters)** | identity answer `'Yes'` on BOTH iterations -> stays `unknown` |
 | a metal wall clock | reject | **reject (max iters)** | identity passes; refiner-added "glass face" -> verifier asks `glass wall clock?` -> "No" -> attribute fail both iters |
 
-**First-attempt (iter0) Accept rate: 4/8.** After the loop: 6/8 accept, 2/8 still
-reject at `MAX_VERIFY_ITERS`. This is a small hand-picked sample, not the
-week 6-7 statistic.
+**First-attempt (iter0) Accept rate: 7/8.** After the loop: 7/8 (the loop cannot
+fix `metal wall clock` -- the reject is a real attribute mismatch, not
+flakiness). Small hand-picked sample, not the week 6-7 statistic.
 
-**Finding (report, do not prompt-engineer away now -- stop rule): the identity
-question is not reliably answered with a noun.** On several montages the 0.5B
-model answered the open question *"What single object is shown in this image?"*
-with `'Yes'`. The week-5 `unknown -> reject` fix correctly catches that garbage
-answer (conservative default), but it means 3 of the 4 iter0 rejects above are
-**verifier flakiness, not genuine pipeline mismatches** -- on a re-rendered
-montage (iter1) the same object was named correctly and accepted. `blue ceramic
-teapot` got `'Yes'` on both iterations and never recovered. The only
-attribute-driven reject (`metal wall clock`) is on an attribute the *refiner*
-added ("glass face"), not one the user stated. Candidate directions for week 6
-(not chosen here): constrain the identity answer (few-shot / "answer with a
-noun, e.g. 'a chair'"), or re-ask on a failed parse, or make the whole check a
-forced multiple-choice. `week5_verify_regression.py` still passes 9/9 because it
-runs on the earlier montages where the model happened to answer nouns -- the
-flakiness is montage-dependent.
+**History -- why the identity question is closed-form.** The first version asked
+the OPEN question *"What single object is shown in this image? Answer with one
+or two words."* On the `20260829-115225` run the 0.5B model answered `'Yes'` on
+the mug, teapot and blue-ceramic-teapot montages -- a non-answer that the
+`unknown -> reject` guard correctly caught but which dragged the iter0 Accept
+rate down to 4/8 for no real pipeline reason (mug/teapot recovered on the iter1
+re-render; blue-ceramic-teapot stayed stuck and was rejected at max iters).
+Replacing it with the closed-form multiple choice (`20260829-130718`) fixed all
+three (7/8, regression still 9/9). The one remaining reject (`metal wall clock`)
+is genuine: the refiner enriches "a metal wall clock" with "convex glass face",
+then the verifier's own `glass wall clock?` question fails on the TripoSR render
+-- an attribute the *refiner* introduced, not the user. Worth revisiting in
+week 6 whether the verifier should only check **user-stated** attributes, not
+refiner-added ones.
 
 ## Time Management
 If I ask how progress is going, be honest about whether we're behind the current week's plan (per the "Proposed Method Chapter" file) or not, and if we are behind, suggest how to compress the remaining work.
