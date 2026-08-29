@@ -17,8 +17,8 @@ User prompt (Persian/English)
   -> (3) Foreground Mask: rembg[cpu]
   -> (4) Image-to-3D + Sparse Conditioning: TripoSR or Hunyuan3D-2mini [env: triposr / hunyuan3d]
   -> (5) Multi-view render (4-6 views)
-  -> (6) MLLM Verifier: LLaVA-OneVision-0.5B [env: mllm]
-      -> Reject -> go back to (1)/(2) with the rejection reason, max 2-3 retries
+  -> (6) MLLM Verifier: LLaVA-OneVision-0.5B [env: mllm]   (Patch #9; opt-in via --use-verify-loop)
+      -> Reject -> go back to (1) with the rejection reason (REVISE pass), max 2 retries (MAX_VERIFY_ITERS)
       -> Accept -> final output (glb/obj)
 ```
 
@@ -87,7 +87,7 @@ Each stage is its own subprocess; only one is resident at a time, so the pipelin
 - Follow this folder structure: `pipeline/prompt_refiner`, `pipeline/t2i`, `pipeline/mask`, `pipeline/i23d`, `pipeline/render`, `pipeline/verifier`, `envs/`, `scripts/eval/`, `results/`, `baseline/` (the no-patch baseline version must always be kept untouched for final comparison).
 - Vendored `third_party/` repos (`TripoSR`, `Hunyuan3D-2`) are un-tracked git clones: any local edit inside them must be captured as a patch under `patches/` -- see `patches/README.md` for the current patch list and the re-apply procedure after a fresh clone.
 - Model weights are gitignored. Where each one comes from on a fresh checkout, and which ones needed a manual browser download, is documented in `MODELS.md`.
-- The no-patch baseline is `scripts/run_baseline.py` (stages 2->3->4->5, each in its own venv subprocess, data passed via files under `results/baseline/<run_id>/`). Args: `--prompt` (required), `--backbone {triposr,hunyuan3d}` default `triposr`, `--seed` default 42. Patches added in later weeks must be opt-in flags on top of this, leaving the default invocation byte-for-byte the baseline.
+- The no-patch baseline is `scripts/run_baseline.py` (stages 2->3->4->5, each in its own venv subprocess, data passed via files under `results/baseline/<run_id>/`). Args: `--prompt` (required), `--backbone {triposr,hunyuan3d}` default `triposr`, `--seed` default 42. Opt-in patch flags on top, each leaving the default invocation byte-for-byte the baseline: `--use-refiner` (Patch #3, stage 1), `--use-sparse-cond` (Patch #2, stage 4, triposr only), `--use-verify-loop` (Patch #9, stages 1->6 reject/regenerate loop, `MAX_VERIFY_ITERS=2`, requires `--use-refiner`, triposr only). Patches added in later weeks must follow the same opt-in pattern.
 - Code and comments in English; discussion and explanations with me in Persian.
 - Each patch must be independently toggleable (a flag or config option) so ablation studies stay simple.
 - Before writing a large amount of code, outline the structure in a short message first and get my confirmation.
@@ -321,6 +321,173 @@ foreground DINO tokens. Opt-in: `scripts/run_baseline.py --use-sparse-cond`
   `[SPARSE-COND] on: ...`; no extra files, no extra subprocess. ON output is
   deterministic: full-orchestrator `mesh.obj` SHA `46127df9…` == the isolated
   litmus `sparse_mesh_T0.1.obj`.
+
+## MLLM Verifier (Patch #9) -- added week 5
+
+Pipeline stage (6) + the discrete reject/regenerate loop (contribution patch #3
+in the priority list: "MLLM verify/regenerate loop -- discrete, reject-sampling
+based, not gradient-based"). Opt-in: `scripts/run_baseline.py --use-verify-loop`
+(default OFF; requires `--use-refiner`; triposr backbone only).
+
+- **Model:** `llava-hf/llava-onevision-qwen2-0.5b-ov-hf`, fp16, loaded from the
+  local path `third_party/llava-onevision-qwen2-0.5b-ov-hf/` (13 files, manual
+  browser download -- see `MODELS.md`). Env `envs/mllm` (`transformers 5.15.1`).
+  Isolated stage: owns the whole 6GB card while it runs.
+- **Input = ONE 2x3 montage image, not 6 separate `<image>` tokens.** 6 AnyRes
+  views = ~8.9k tokens -> ~12.8GB reserved on the 6GB card (WSL2 shared-memory
+  fallback, ~240s per call -- unusable). Tiling the 6 renders into a single
+  768x512 grid = ~1 image of AnyRes tokens. `build_montage()` keeps native
+  256px cells.
+- **Decomposed verifier -- the single-JSON call was tried first and FAILED.**
+  Asking the 0.5B model for `{"accept": bool, "reason": str}` in one shot made it
+  rubber-stamp `accept:true` for every plausible mismatch (e.g. "a red ceramic
+  vase" vs a chair montage -> accept). A follow-up probe
+  (`experiments/week5_verifier_discrimination_probe.py`) showed the model's
+  perception and its **direct binary yes/no comparison** are both fine; only the
+  structured-JSON instruction-following head collapses. So stage (6) instead
+  asks the shapes that work and computes the verdict in Python:
+    1. **Identity** (open question on the montage): *"What single object is
+       shown in this image? Answer with one or two words."* -> matched against
+       the object noun parsed from the **refined English prompt** (stage 1
+       output), via `KNOWN_OBJECTS` substring + head-word check.
+    2. **Attributes** (one yes/no per colour/material word explicitly in the
+       refined prompt, from fixed `COLORS` / `MATERIALS` lists): *"Does the
+       image show a `<attr>` `<object>`? Answer yes or no."*
+    3. `accept = (identity_status == "pass") AND all(attribute yes)`. The
+       `reason` string is **built in `verify.py`**, never taken from the model's
+       free text. Example: `identity: pass (answer 'Chair' vs expected 'chair')
+       | material: pass (asked 'wooden chair?' -> 'Yes')`.
+- **`identity_status` is three-valued: `pass` / `fail` / `unknown`.**
+  `unknown` = the refined prompt names no `KNOWN_OBJECTS` entry, OR the model's
+  answer is not a known object word. **Conservative default: `unknown` -> reject,
+  and the attribute questions are skipped** (identity already failed -- saves
+  calls). This replaced a week-5 bug where `parse_object()` fell back to the
+  last token of the refined sentence, which -- since every refiner sentence ends
+  "...under soft even studio lighting." -- was always `lighting`, so any
+  out-of-vocabulary object was rejected with the nonsense reason `expected
+  'lighting'` and fed a garbage `plastic lighting?` question back to the
+  refiner. `KNOWN_OBJECTS` is deliberately scoped to the **real week 6-7
+  evaluation object families** (vase, chair, clock, mug, teapot, horse, ...),
+  NOT padded to cover one-off test prompts -- an object outside the eval
+  families legitimately returns `unknown`.
+- **Attribute-coverage limit (documented, deferred).** Only colour and material
+  from fixed word lists are checked. Pattern / motif attributes such as
+  "طرح گل" / "floral pattern" are NOT verified -- the vase family's refined
+  prompt "A decorative vase with a floral pattern." runs identity-only. This is
+  consistent with deferring Persian-prompt + fine-attribute evaluation to
+  **week 6 / Patch #11**; it is a coverage gap, not a regression.
+- **Observation (report, do not "fix" by prompt engineering -- stop rule).** The
+  attribute yes/no answer correlates with object identity: on the correct object
+  the model tends to answer "Yes" to any stated colour/material; on the wrong
+  object it answers "No, the image does not show a...". On every scenario tested
+  so far the resulting verdict is still correct, but a "right object / wrong
+  colour" case is not yet exercised. Flagged for a targeted probe, not a tweak.
+- **The loop (`run_verify_loop()` in `run_baseline.py`):** `MAX_VERIFY_ITERS = 2`,
+  **hard-coded** (Chapter "Proposed Method" allows 2-3; started conservative at
+  2, may rise in week 6-7 with quantitative evidence -- not an exposed
+  hyperparameter). iter0 = normal refine -> stages (2)->(6). On Reject the
+  verifier's `reason` is fed back to stage (1) as `refine.py --feedback
+  "<reason>" --prev-prompt "<rejected sentence>"` (a REVISE pass, see the
+  Prompt Refiner section), then (2)->(6) rerun. First Accept -> stop. All iters
+  Reject -> the **last** iteration's output is used (not a rollback to iter0),
+  logged as `FINAL: max iters (2) reached -- REJECTED -- using iter1 output`,
+  and **the orchestrator still exits 0** (a data state, not a run error -- same
+  convention as `refine.py`'s defensive fallback).
+- **Per-iteration artefacts:** `results/baseline/<run_id>/iter{k}/` each holds
+  the canonical-named files (`prompt_refined.txt`, `image.png`,
+  `image_masked.png`, `i23d_input.png`, `scene_codes.pt`, `mesh.obj`,
+  `renders/`, `verify.json`, `verify_montage.png`) -- stage scripts know nothing
+  about iterations, only the `--output-dir` the orchestrator passes changes.
+  After the final iteration is chosen its files are **copied** (not symlinked --
+  WSL2/Windows interop) to the run-dir root with canonical names, so every
+  current/future evaluation tool that expects
+  `results/baseline/<run_id>/{mesh.obj,renders/,...}` keeps working. `log.txt`
+  stays at the root with a per-iteration summary and the final decision.
+- **Measured VRAM / time (GTX 1660Ti):** model load ~1.8GB reserved; whole-stage
+  peak **~3.1-3.9GB reserved / ~3.7GB nvidia-smi** (well inside 6144; the
+  pipeline peak is still stage (2) SD-Turbo at ~5.8GB). Per verify call
+  ~12s identity-only, +~11s per attribute question (worst case seen ~35s for
+  identity + 2 attributes). Full `--use-verify-loop` run: ~200s when iter0
+  accepts, ~375s when it runs both iterations.
+- **Flag contract (regression-verified):** with `--use-verify-loop` OFF,
+  `image.png` / `image_masked.png` / `mesh.obj` SHA256 are byte-identical to the
+  week-2 "a red ceramic vase" baseline (`e02c279b… / 9dfb2f62… / 27bced1d…`) --
+  the loop lives in a separate `run_verify_loop()` branch that the default path
+  never enters. Guards: `--use-verify-loop` without `--use-refiner` -> explicit
+  `SystemExit`; `--use-verify-loop` with `--backbone hunyuan3d` -> explicit
+  `SystemExit` (the verifier needs the stage (5) renders hunyuan3d does not
+  produce).
+- **Litmus / regression scripts** (`experiments/`): `week5_mllm_verifier_litmus.py`
+  (v1 single-JSON fail -> v2 montage fixes VRAM but rubber-stamps -> v3
+  decomposed, 7/7 scenarios correct, greedy byte-identical x3);
+  `week5_verifier_discrimination_probe.py` (why the JSON call fails);
+  `week5_verify_regression.py` (imports the real `verify.py`, 9/9: the 7 v3
+  scenarios + the e2e horse unchanged, gnome now `unknown`).
+
+### Prompt Refiner -- REVISE pass added week 5
+
+Stage (1) gained a third mode for the verify loop, on top of (1a) translate and
+(1b) enrich:
+
+- **`refine.py --feedback "<verifier reason>" --prev-prompt "<rejected
+  sentence>"`** (both or neither; single mode only; guarded). Present => the
+  enrichment pass is replaced by ONE **REVISE** pass using
+  `pipeline/prompt_refiner/system_prompt_revise.txt` (version-controlled,
+  citable, same style as the other two system prompts). It rewrites
+  `--prev-prompt` to address the inspector's problem **without changing the
+  object identity**, keeping every user-stated attribute.
+- Translation pass (1a), decoding (greedy + `repetition_penalty=1.2`), and the
+  defensive fallback checks are **unchanged**. The one difference: on a junk
+  revision the fallback writes **`--prev-prompt` verbatim** (the last usable
+  refined sentence), not the raw prompt, so a bad revision can never drop the
+  loop below iteration 0. Still prints `[REFINER] WARN fallback ...` and
+  **exits 0**.
+- **English only for now.** The verify loop is tested on English prompts;
+  Persian-input loop behaviour is deferred to week 6 alongside Patch #11 so it
+  does not get entangled with the known Qwen3-1.7B Persian object-vocabulary
+  gap.
+
+### First-attempt Accept rate (week 5, sample -- not the week 6-7 statistic)
+
+Tool: `scripts/eval/verify_accept_rate.sh` -- runs the full
+`--use-refiner --use-verify-loop` pipeline on 8 natural English prompts from
+known families; outputs under `results/eval/verify_week5/<ts>/`. This is a
+sanity sample so the reject/regenerate path has a denominator, NOT the
+quantitative Accept-rate figure (that is week 6-7 with CLIP Score /
+ImageReward on the full prompt set).
+
+Run `20260829-115225`, seed 42, TripoSR:
+
+| prompt | iter0 | after loop | note |
+|---|---|---|---|
+| a red ceramic vase | **accept** | accept (1 iter) | identity+colour+material all pass |
+| a wooden chair | **accept** | accept (1 iter) | |
+| a decorative wall clock | **accept** | accept (1 iter) | |
+| a leather chair | **accept** | accept (1 iter) | refiner added "dark brown"; brown+leather both pass |
+| a mug | reject | accept (2 iters) | iter0 identity answer was `'Yes'` -> `unknown` -> reject; iter1 render -> `'Mug'` -> accept |
+| a teapot | reject | accept (2 iters) | same: iter0 identity answer `'Yes'`; iter1 -> `'Teapot'` |
+| a blue ceramic teapot | reject | **reject (max iters)** | identity answer `'Yes'` on BOTH iterations -> stays `unknown` |
+| a metal wall clock | reject | **reject (max iters)** | identity passes; refiner-added "glass face" -> verifier asks `glass wall clock?` -> "No" -> attribute fail both iters |
+
+**First-attempt (iter0) Accept rate: 4/8.** After the loop: 6/8 accept, 2/8 still
+reject at `MAX_VERIFY_ITERS`. This is a small hand-picked sample, not the
+week 6-7 statistic.
+
+**Finding (report, do not prompt-engineer away now -- stop rule): the identity
+question is not reliably answered with a noun.** On several montages the 0.5B
+model answered the open question *"What single object is shown in this image?"*
+with `'Yes'`. The week-5 `unknown -> reject` fix correctly catches that garbage
+answer (conservative default), but it means 3 of the 4 iter0 rejects above are
+**verifier flakiness, not genuine pipeline mismatches** -- on a re-rendered
+montage (iter1) the same object was named correctly and accepted. `blue ceramic
+teapot` got `'Yes'` on both iterations and never recovered. The only
+attribute-driven reject (`metal wall clock`) is on an attribute the *refiner*
+added ("glass face"), not one the user stated. Candidate directions for week 6
+(not chosen here): constrain the identity answer (few-shot / "answer with a
+noun, e.g. 'a chair'"), or re-ask on a failed parse, or make the whole check a
+forced multiple-choice. `week5_verify_regression.py` still passes 9/9 because it
+runs on the earlier montages where the model happened to answer nouns -- the
+flakiness is montage-dependent.
 
 ## Time Management
 If I ask how progress is going, be honest about whether we're behind the current week's plan (per the "Proposed Method Chapter" file) or not, and if we are behind, suggest how to compress the remaining work.

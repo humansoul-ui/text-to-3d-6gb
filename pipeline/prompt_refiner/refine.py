@@ -40,8 +40,18 @@ junk, this stage writes the RAW prompt verbatim and stops there -- it never feed
 a broken translation into enrichment. On any fallback it prints "[REFINER] WARN
 ..." and still exits 0. The refiner must never break the pipeline.
 
+Verify-loop revise mode (week 5, Patch #3 x MLLM feedback loop): when
+scripts/run_baseline.py --use-verify-loop reruns this stage for iteration >0 it
+passes --feedback "<verifier rejection reason>" --prev-prompt "<the refined
+sentence that was rejected>". That swaps the enrichment pass for a single REVISE
+pass (system_prompt_revise.txt) which rewrites --prev-prompt to fix the stated
+problem WITHOUT changing the object identity. Translation pass, decoding, and the
+defensive fallback are unchanged, except a junk revision falls back to
+--prev-prompt (not the raw prompt). Still exits 0 on any fallback.
+
 CLI:
     single:  refine.py --prompt "..." --output path/to/refined_prompt.txt
+             [--feedback "..." --prev-prompt "..."]   (revise mode; both or neither)
     batch :  refine.py --batch-in prompts.txt --batch-out out.jsonl
              (one raw prompt per non-empty line; model loads once)
 
@@ -74,6 +84,7 @@ MODEL_ID = os.environ.get(
 )
 SYSTEM_PROMPT_PATH = os.path.join(HERE, "system_prompt.txt")
 SYSTEM_PROMPT_TRANSLATE_PATH = os.path.join(HERE, "system_prompt_translate.txt")
+SYSTEM_PROMPT_REVISE_PATH = os.path.join(HERE, "system_prompt_revise.txt")
 
 MAX_NEW_TOKENS_DEFAULT = 64
 TRANSLATE_MAX_NEW_TOKENS = 24
@@ -192,11 +203,30 @@ def _enrichment_fallback_reason(candidate):
     return None
 
 
-def refine_one(tok, model, sys_enrich, sys_translate, raw_prompt, max_new_tokens):
+def _revise_user_text(src, prev_prompt, feedback):
+    return (
+        f"Original request: {src}\n"
+        f"Previous sentence: {prev_prompt}\n"
+        f"Inspector problem: {feedback}\n"
+        f"Write the improved sentence:"
+    )
+
+
+def refine_one(tok, model, sys_enrich, sys_translate, raw_prompt, max_new_tokens,
+               sys_revise=None, feedback=None, prev_prompt=None):
     """Returns (final_text, is_fallback, reason_or_None, candidate, translation).
 
     translation is the fa->en intermediate (None if the prompt was already
-    English). On fallback, final_text is the raw prompt verbatim.
+    English).
+
+    Normal mode (feedback is None): translate-if-needed -> enrichment pass.
+    On fallback, final_text is the RAW prompt verbatim.
+
+    Revise mode (feedback + prev_prompt given, verify-loop iteration >0):
+    translate-if-needed -> a single REVISE pass (sys_revise) that rewrites
+    prev_prompt to fix the inspector's `feedback`. On fallback, final_text is
+    PREV_PROMPT verbatim (the last usable refined sentence), not the raw prompt,
+    so a junk revision can never regress the loop below iteration 0.
     """
     translation = None
     src = raw_prompt
@@ -206,8 +236,17 @@ def refine_one(tok, model, sys_enrich, sys_translate, raw_prompt, max_new_tokens
         translation = en
         t_reason = _translation_fallback_reason(en)
         if t_reason is not None:
-            return raw_prompt, True, f"translation stage: {t_reason}", en, translation
+            fb = prev_prompt if feedback is not None else raw_prompt
+            return fb, True, f"translation stage: {t_reason}", en, translation
         src = en
+
+    if feedback is not None:
+        cand = _generate(tok, model, sys_revise,
+                         _revise_user_text(src, prev_prompt, feedback), max_new_tokens)
+        r_reason = _enrichment_fallback_reason(cand)   # same quality bar
+        if r_reason is not None:
+            return prev_prompt, True, f"revise stage: {r_reason}", cand, translation
+        return cand, False, None, cand, translation
 
     cand = _generate(tok, model, sys_enrich, src, max_new_tokens)
     e_reason = _enrichment_fallback_reason(cand)
@@ -224,12 +263,25 @@ def main():
     ap.add_argument("--batch-out", help="JSONL out: {raw, refined, translation, fallback, reason}.")
     ap.add_argument("--device", choices=["cuda", "cpu"], default="cuda")
     ap.add_argument("--max-new-tokens", type=int, default=MAX_NEW_TOKENS_DEFAULT)
+    ap.add_argument("--feedback",
+                    help="MLLM-verifier rejection reason (verify-loop iteration "
+                         ">0). Switches the enrichment pass to a REVISE pass that "
+                         "rewrites --prev-prompt to fix this problem. Requires "
+                         "--prev-prompt. Single mode only.")
+    ap.add_argument("--prev-prompt",
+                    help="The refined sentence from the previous verify-loop "
+                         "iteration (the one the verifier rejected). Required "
+                         "with --feedback.")
     args = ap.parse_args()
 
     single = bool(args.prompt is not None and args.output)
     batch = bool(args.batch_in and args.batch_out)
     if single == batch:
         raise SystemExit("Use EITHER --prompt/--output OR --batch-in/--batch-out.")
+    if (args.feedback is None) != (args.prev_prompt is None):
+        raise SystemExit("--feedback and --prev-prompt must be given together.")
+    if args.feedback is not None and not single:
+        raise SystemExit("--feedback / --prev-prompt are single-mode only.")
 
     device = args.device
     if device == "cuda" and not torch.cuda.is_available():
@@ -242,6 +294,8 @@ def main():
         sys_enrich = f.read().strip()
     with open(SYSTEM_PROMPT_TRANSLATE_PATH, encoding="utf-8") as f:
         sys_translate = f.read().strip()
+    with open(SYSTEM_PROMPT_REVISE_PATH, encoding="utf-8") as f:
+        sys_revise = f.read().strip()
 
     t0 = time.time()
     if device == "cuda":
@@ -250,17 +304,25 @@ def main():
     tok, model = load_model(device)
 
     if single:
+        revise = args.feedback is not None
         final, is_fb, reason, cand, tr = refine_one(
-            tok, model, sys_enrich, sys_translate, args.prompt, args.max_new_tokens
+            tok, model, sys_enrich, sys_translate, args.prompt, args.max_new_tokens,
+            sys_revise=sys_revise,
+            feedback=args.feedback, prev_prompt=args.prev_prompt,
         )
         os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
         with open(args.output, "w", encoding="utf-8") as f:
             f.write(final + "\n")
+        print(f"[REFINER] mode      : {'revise (verify-loop)' if revise else 'normal'}")
         print(f"[REFINER] raw       : {args.prompt}")
+        if revise:
+            print(f"[REFINER] prev      : {args.prev_prompt}")
+            print(f"[REFINER] feedback  : {args.feedback}")
         if tr is not None:
             print(f"[REFINER] translated: {tr}")
         if is_fb:
-            print(f"[REFINER] WARN fallback -> using RAW prompt. reason={reason} "
+            _fb_src = "PREV prompt" if revise else "RAW prompt"
+            print(f"[REFINER] WARN fallback -> using {_fb_src}. reason={reason} "
                   f"candidate={cand!r}")
         else:
             print(f"[REFINER] refined   : {final}")
