@@ -79,3 +79,45 @@ quantisation.
 Automatic path to prefer if the CDN ever becomes reachable here:
 `REFINER_MODEL_ID="Qwen/Qwen3-1.7B"` and let `transformers` cache it under
 `~/.cache/huggingface/hub/`.
+
+## `facebook/nllb-200-distilled-600M`  (isolated fa->en litmus only -- NOT in the pipeline)
+
+**Location:** `third_party/nllb-200-distilled-600M/`
+
+**Used by:** `experiments/nllb_litmus.py` only (env `envs/nllb`). This is a
+standalone comparison for the planned Patch #11 fa->en translation upgrade --
+it is **not** imported by `scripts/run_baseline.py` or
+`pipeline/prompt_refiner/` and does not touch the default pipeline path.
+
+**Status:** to be placed **manually** from the browser -- the weight file is
+~2.5 GB, well over the 500 MB manual-download threshold, same known WSL2
+large-download failure pattern as the Qwen3 / LLaVA weights above. Small
+config/tokenizer files would succeed automatically, the big weight file will
+not, so download the whole folder by hand.
+
+**Licence note:** NLLB-200 is **CC-BY-NC 4.0** (non-commercial). Fine for this
+academic thesis; would need revisiting for any commercial use.
+
+**On a fresh checkout, repopulate `third_party/nllb-200-distilled-600M/`:**
+
+1. Open https://huggingface.co/facebook/nllb-200-distilled-600M/tree/main
+2. Download these files (browser UI, not `git clone` / `hf download` /
+   `huggingface_hub` -- the paths known to fail here) into
+   `third_party/nllb-200-distilled-600M/`:
+   - `config.json`
+   - `generation_config.json`
+   - `pytorch_model.bin`   (~2.46 GB)   -- or `model.safetensors` if present
+   - `tokenizer_config.json`
+   - `special_tokens_map.json`
+   - `sentencepiece.bpe.model`
+   - `tokenizer.json`
+3. Staging via `/mnt/d/`: drop the folder at
+   `/mnt/d/Downloads/nllb-200-distilled-600M/`, then
+   `cp -r /mnt/d/Downloads/nllb-200-distilled-600M third_party/`.
+4. Verify: `envs/nllb/bin/python experiments/nllb_litmus.py`
+   (resolves `third_party/nllb-200-distilled-600M` by default;
+   `NLLB_MODEL_ID` env var overrides).
+
+Automatic path to prefer if the CDN ever becomes reachable here:
+`NLLB_MODEL_ID="facebook/nllb-200-distilled-600M"` and let `transformers`
+cache it under `~/.cache/huggingface/hub/`.

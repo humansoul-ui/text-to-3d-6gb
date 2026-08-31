@@ -235,7 +235,9 @@ def run_verify_loop(args, run_dir, log):
 
         # ---- stage (1) refiner -- normal on iter0, REVISE with feedback after
         refined_txt = os.path.join(itd, "prompt_refined.txt")
-        r_args = ["--prompt", raw_prompt, "--output", refined_txt]
+        translation_txt = os.path.join(itd, "prompt_translation.txt")
+        r_args = ["--prompt", raw_prompt, "--output", refined_txt,
+                  "--translation-output", translation_txt]
         if k > 0:
             r_args += ["--feedback", prev_reason, "--prev-prompt", prev_refined]
         summary[f"refiner_i{k}"] = run_stage(
@@ -247,6 +249,26 @@ def run_verify_loop(args, run_dir, log):
         b = f"[loop] iter{k} refined prompt: {refined}\n"
         print(b.rstrip())
         log.write(b)
+        log.flush()
+
+        # ---- language bridge (Task 3): which string the verifier keyword-matches
+        # COLORS/MATERIALS/PATTERNS against. If stage (1a) translated a
+        # non-English prompt, use that LITERAL fa->en translation -- not the
+        # original non-English text, not the stage-(1b) enriched sentence.
+        # English input -> no translation file -> proxy stays the raw prompt
+        # (current behaviour, unchanged). The true raw text is still logged
+        # verbatim in prompt_raw.txt at the run-dir root.
+        if os.path.exists(translation_txt):
+            with open(translation_txt, encoding="utf-8") as f:
+                attr_proxy = f.read().strip()
+            pn = (f"[loop] iter{k} attr-match proxy = stage-1 translation: "
+                  f"{attr_proxy!r}\n")
+        else:
+            attr_proxy = raw_prompt
+            pn = (f"[loop] iter{k} attr-match proxy = raw prompt (English, no "
+                  f"stage-1a translation): {attr_proxy!r}\n")
+        print(pn.rstrip())
+        log.write(pn)
         log.flush()
 
         # ---- stage (2) t2i
@@ -282,7 +304,8 @@ def run_verify_loop(args, run_dir, log):
         verify_json = os.path.join(itd, "verify.json")
         vsum = run_stage(
             f"verify (6) iter{k}", "mllm", "pipeline/verifier/verify.py",
-            ["--prompt", refined, "--renders-dir", renders_dir,
+            ["--prompt", refined, "--raw-prompt", attr_proxy,
+             "--renders-dir", renders_dir,
              "--output", verify_json,
              "--montage-out", os.path.join(itd, "verify_montage.png")], log,
         )

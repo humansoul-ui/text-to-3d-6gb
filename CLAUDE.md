@@ -156,6 +156,18 @@ Pipeline stage (1). Enriches the raw user prompt before Text-to-Image. Opt-in:
   download, VRAM unchanged. Object-identity rules (e.g. "شمعدان" = candle holder,
   not a candle) live in **both** system prompts, since stage (1a) is now what fixes
   the object identity.
+- **`--translation-output PATH` (week 6, single mode):** when the (1a)
+  translation pass runs, `refine.py` also writes its **literal** output (the
+  same string it logs as `[REFINER] translated:` / the batch `translation`
+  field) to `PATH`. Not written for an already-English input. This is the
+  **language bridge** for the MLLM verifier: `run_verify_loop()` passes this
+  translation to `verify.py --raw-prompt` so English `COLORS`/`MATERIALS`/
+  `PATTERNS` keyword matching runs on the fa->en translation, not on the
+  (non-English) raw text and not on the (1b) enriched sentence. `COLORS` /
+  `MATERIALS` / `PATTERNS` stay **English-only by design** -- this is the only
+  language bridge. The true raw text is still logged verbatim in
+  `prompt_raw.txt`. Identity is unaffected (it compares the render to the
+  KNOWN_OBJECTS choices, never to `raw_prompt`).
 - **System prompts** (`pipeline/prompt_refiner/system_prompt.txt` +
   `system_prompt_translate.txt`, both version-controlled and citable): enrichment
   adds only attributes the user left unspecified (material, colour if unstated,
@@ -174,7 +186,10 @@ Pipeline stage (1). Enriches the raw user prompt before Text-to-Image. Opt-in:
   regression-verified: `image.png` / `image_masked.png` / `mesh.obj` SHA256 are
   byte-identical to the week-2 "a red ceramic vase" baseline
   (`e02c279b… / 9dfb2f62… / 27bced1d…`), `mesh.volume=+0.1445`, watertight.
-  With the flag ON, the run dir also gets `prompt_raw.txt` + `prompt_refined.txt`.
+  With the flag ON, the run dir also gets `prompt_raw.txt` + `prompt_refined.txt`
+  (+ `prompt_translation.txt` per iter under `--use-verify-loop` when the input
+  is non-English -- the week-6 language bridge, see the `--translation-output`
+  bullet above).
 - **Litmus (`scripts/test_refiner_litmus.py`):** fp16 on the GTX 1660Ti is clean --
   no NaN/Inf logits, no garbage, no repetition loop, on English and Persian probes.
 - **Cosmetic:** `run_baseline.py`'s `_slug` and `refiner_compare.py`'s slug strip
@@ -234,24 +249,75 @@ multilingual model, which is out of scope for week 3.
 watertight (mug = pre-existing week-2 TripoSR marching-cubes artifact, not a
 refiner effect). The refiner path does not harm downstream geometry.
 
-### Week 6 -- Planned: fa->en translation upgrade (Patch #11)
+### Week 6 -- fa->en translation upgrade (Patch #11): NLLB litmus -- REJECTED
 
 Patch #3's current two-stage path uses **Qwen3-1.7B for the fa->en translation
 pass (1a)** -- a general chat model, not a dedicated translation model. That is
 the root cause of the ~5/12 ceiling on Persian prompts (a vocabulary-coverage
 gap, not a decoding or architecture problem).
 
-**Primary hypothesis for Patch #11:** replace **only stage (1a)** with a small
-dedicated translation model -- proposed **NLLB-200-distilled-600M** (~600M params;
+**Hypothesis that was tested:** replace **only stage (1a)** with a small
+dedicated translation model -- **NLLB-200-distilled-600M** (~600M params;
 licence CC-BY-NC 4.0, non-commercial, fine for academic use) instead of Qwen3.
-Stage (1b) enrichment stays on Qwen3-1.7B: that stage already works well and
-needs instruction-following / controlled creativity, not broad lexical coverage.
+Stage (1b) enrichment stays on Qwen3-1.7B regardless.
 
-Evaluate this swap in week 6 against the **same 12 Persian prompts**
-(`scripts/eval/refiner_prompts_fa.txt`) plus the quantitative metrics
-(CLIP Score / ImageReward) that are in place by then. The two-stage refiner
-infrastructure already isolates stage (1a), so this is a drop-in change with no
-restructuring.
+**Pre-committed decision rule (fixed before the test ran):** adopt NLLB for
+stage (1a) **only if it scores strictly greater than 5/12** on the same 12
+Persian prompts (`scripts/eval/refiner_prompts_fa.txt`), under the **same
+Week-3 object-identity pass/fail rubric** (correct object name incl. the
+documented idiom / terminology cases -- "آچار فرانسه" -> adjustable wrench,
+"شمعدان" -> candle holder not candle).
+
+**Result (isolated litmus, `experiments/nllb_litmus.py`, NOT wired into the
+pipeline; env `envs/nllb`; NLLB greedy `pes_Arab`->`eng_Latn`; Qwen3 column read
+verbatim from the documented iteration-3 run
+`results/eval/refiner_week3/20260828-232443/refined.jsonl`; raw table +
+per-row JSON under `results/experiments/nllb_litmus/20260830-080849/`):**
+
+| | Qwen3-1.7B two-stage (1a) | NLLB-200-distilled-600M |
+|---|---|---|
+| Score | **5/12** | **5/12** |
+
+**A tie. 5/12 does not clear the `strictly > 5/12` threshold, so NLLB is
+REJECTED.** The default stays **Qwen3-1.7B two-stage translation**. No pipeline
+code changed -- `experiments/nllb_litmus.py`, `envs/nllb`, and
+`third_party/nllb-200-distilled-600M/` are the only additions and nothing
+imports them. Qwen3's 5/12 here reproduces exactly the figure this file already
+records for run `20260828-232443` (میز, تخت‌خواب, آچار فرانسه, اسب, گلدان
+تزئینی), i.e. the rubric was applied without drift.
+
+**Complementary error pattern (for the discussion chapter -- the two small
+models fail differently, so neither is a strict superset of the other):**
+  - NLLB **corrected two prompts Qwen3 got completely wrong**: #4 "یک بشقاب"
+    (Qwen3 "a flashlight" -> NLLB "A plate"), #5 "کاسه سفالی" (Qwen3 "a sandal
+    case" -> NLLB "A bowl of cloth" -- right object, wrong material).
+  - NLLB **reproduced the same failures as Qwen3** on: #7 idiom "آچار فرانسه"
+    (Qwen3 enrich-side "French croissant" family; NLLB literal "The French
+    Key") and #10 colour/material confusion "شمعدان برنجی" (Qwen3 "a red
+    candle"; NLLB "A rice candle" -- "برنجی" read as "rice", and "candle" not
+    "candle holder").
+  - Net: NLLB +2 (#4, #5), -2 vs Qwen3 elsewhere (it loses #12 "گلدان تزئینی"
+    -> "decorative pot", no "vase"; and does not recover #6/#8/#9), landing
+    back on 5/12.
+
+**Methodology note (NOT a re-score):** three rubric-boundary cases were noticed
+while reading the NLLB output -- #12 "pot" vs required "vase" for گلدان تزئینی,
+material accuracy for #5 ("bowl of cloth"), and conceptual closeness for #9
+("a meter of metal tape" vs required "tape measure"). Scored strictly by the
+identity rubric that was **fixed before the test ran**, #12/#9 are FAIL and #5
+is PASS, giving NLLB 5/12. These boundary cases were deliberately **not** used
+to break the tie -- doing so would be re-scoring against a rubric adjusted
+after seeing the results. Recorded only because #12 in particular is the swing
+case: counting "pot" as "vase" would put NLLB at 6/12 and flip the decision, so
+the rubric's pre-registration is what the reject rests on.
+
+**Where this leaves Patch #11 / the Persian path:** the ~5/12 Persian ceiling is
+**confirmed as a small-model capability limit, not a Qwen3-specific quirk** -- a
+second independent 600M-class model hits the same wall. English prompts stay the
+refiner's strong path; Persian input with `--use-refiner` on remains known-risky
+for less-common objects (unchanged from the Week-3 conclusion). A materially
+better fa->en stage would need a substantially larger / more multilingual model,
+which is out of scope on this hardware.
 
 ## Sparse Conditioning (Patch #2) -- added week 4
 
@@ -346,21 +412,19 @@ based, not gradient-based"). Opt-in: `scripts/run_baseline.py --use-verify-loop`
   perception and its **direct binary yes/no comparison** are both fine; only the
   structured-JSON instruction-following head collapses. So stage (6) instead
   asks the shapes that work and computes the verdict in Python:
-    1. **Identity** -- CLOSED-FORM multiple choice on the montage:
-       *"Which of these best matches the object in the image: [`<KNOWN_OBJECTS
-       family words>`, other]? Answer with exactly one word from this list."*
-       The picked word is compared to the object family parsed from the
-       **refined English prompt** (stage 1 output) via `parse_object()`.
-       The earlier **open** form (*"What single object is shown? Answer with one
-       or two words."*) too often came back `'Yes'` on the 0.5B model -- a
-       non-answer that then defaulted to reject and depressed the first-attempt
-       Accept rate for no real reason. Switching to closed form (same recipe
-       that made the yes/no attribute questions reliable) took the iter0 Accept
-       rate on the 8-prompt sample from **4/8 to 7/8** with the 9-case
-       regression still 9/9. It is a **replacement**, not an extra question.
-    2. **Attributes** (one yes/no per colour/material word explicitly in the
-       refined prompt, from fixed `COLORS` / `MATERIALS` lists): *"Does the
-       image show a `<attr>` `<object>`? Answer yes or no."*
+    1. **Identity** -- week 5: CLOSED-FORM multiple choice
+       (*"Which of these best matches...: [`<KNOWN_OBJECTS words>`, other]?"*),
+       picked word vs the family from `parse_object()`. Open form
+       (*"What object is shown?"*) too often returned `'Yes'`; closed form took
+       the 8-prompt iter0 Accept rate 4/8 -> 7/8, regression 9/9.
+       **REPLACED in week 6 (Task 6) with ONE binary yes/no** -- see
+       "Identity question: N-way -> binary" below. The multiple-choice head
+       collapses once `KNOWN_OBJECTS` grows past ~7.
+    2. **Attributes** (one yes/no per colour / material / pattern word
+       explicitly in **the RAW user prompt** -- week-6 fix, see below -- from
+       fixed `COLORS` / `MATERIALS` / `PATTERNS` lists): *"Does the image show a
+       `<attr>` `<object>`? Answer yes or no."* `<object>` is still the family
+       noun from the refined prompt.
     3. `accept = (identity_status == "pass") AND all(attribute yes)`. The
        `reason` string is **built in `verify.py`**, never taken from the model's
        free text. Example: `identity: pass (picked 'chair' vs expected 'chair')
@@ -380,12 +444,29 @@ based, not gradient-based"). Opt-in: `scripts/run_baseline.py --use-verify-loop`
   objects); `IDENTITY_CHOICES` (the words shown to the model) is auto-derived as
   the set of last words. An object outside the families legitimately returns
   `unknown`.
-- **Attribute-coverage limit (documented, deferred).** Only colour and material
-  from fixed word lists are checked. Pattern / motif attributes such as
-  "طرح گل" / "floral pattern" are NOT verified -- the vase family's refined
-  prompt "A decorative vase with a floral pattern." runs identity-only. This is
-  consistent with deferring Persian-prompt + fine-attribute evaluation to
-  **week 6 / Patch #11**; it is a coverage gap, not a regression.
+- **Attribute scope = the RAW user prompt (week-6 architectural fix, done).**
+  Attribute words are parsed from `--raw-prompt` (the user's original
+  sentence), **never** from stage (1)'s enriched output. This matches the
+  "Proposed Method" chapter (the MLLM compares the render against *the user's
+  original sentence*) and removes the week-5 failure mode where the refiner
+  *added* an attribute the user never stated and the verifier then rejected the
+  render for it (`metal wall clock` -> refiner adds "convex glass face" ->
+  verifier asks `glass wall clock?` -> "No" -> false reject). Only the identity
+  anchor (`parse_object`) and the `<object>` noun in the attribute question
+  still come from `--prompt` (the refined sentence) -- that is where the
+  reliable `KNOWN_OBJECTS` match lives, and it may be the only English text when
+  the user typed Persian. **Consequence:** a Persian raw prompt yields no
+  colour/material/pattern questions (identity-only) until Patch #11 adds a
+  Persian attribute lexicon -- an accepted, documented limit, consistent with
+  deferring Persian fine-attribute evaluation to week 6 / Patch #11.
+- **`PATTERNS` attribute category (week-6).** `PATTERNS = {floral, geometric,
+  striped, plain}`, a third fixed list parallel to `COLORS` / `MATERIALS`. Same
+  trigger + question shape: only asked when the raw prompt explicitly contains
+  one of those words, as a yes/no *"Does the image show a `<pattern>`
+  `<object>`?"*. A pattern the user names that is not in the list is simply not
+  verified ("other" = out of scope), exactly like an unlisted colour/material.
+  This is a real closure of the week-5 "طرح گل / floral pattern not verified"
+  gap for the vase family, not just a deferral.
 - **Observation (report, do not "fix" by prompt engineering -- stop rule).** The
   attribute yes/no answer correlates with object identity: on the correct object
   the model tends to answer "Yes" to any stated colour/material; on the wrong
@@ -419,20 +500,42 @@ based, not gradient-based"). Opt-in: `scripts/run_baseline.py --use-verify-loop`
   ~12s identity-only, +~11s per attribute question (worst case seen ~35s for
   identity + 2 attributes). Full `--use-verify-loop` run: ~200s when iter0
   accepts, ~375s when it runs both iterations.
+- **`verify.py` CLI (week-6):** now takes **both** `--prompt` (refined sentence,
+  required -- identity anchor + `<object>` noun) **and** `--raw-prompt` (required
+  -- the only source of verified attribute words). `verify()`'s Python signature
+  gained the same second arg
+  (`verify(model, processor, montage, ref_prompt, raw_prompt)`).
+  **What `run_verify_loop()` passes as `--raw-prompt` (Task-3 language bridge):**
+  for an **English** input, the original raw prompt (unchanged); for a
+  **non-English** input, the stage-(1a) **literal fa->en translation**
+  (`iter{k}/prompt_translation.txt`, from `refine.py --translation-output`) --
+  NOT the original non-English text, NOT the (1b) enriched sentence. Decided at
+  the same `needs_translation()` point stage (1) already uses. Keeps
+  `COLORS`/`MATERIALS`/`PATTERNS` English-only. The loop logs which proxy it
+  used (`[loop] iterK attr-match proxy = ...`).
 - **Flag contract (regression-verified):** with `--use-verify-loop` OFF,
   `image.png` / `image_masked.png` / `mesh.obj` SHA256 are byte-identical to the
   week-2 "a red ceramic vase" baseline (`e02c279b… / 9dfb2f62… / 27bced1d…`) --
   the loop lives in a separate `run_verify_loop()` branch that the default path
-  never enters. Guards: `--use-verify-loop` without `--use-refiner` -> explicit
-  `SystemExit`; `--use-verify-loop` with `--backbone hunyuan3d` -> explicit
-  `SystemExit` (the verifier needs the stage (5) renders hunyuan3d does not
-  produce).
+  never enters. The week-6/Task-3 changes touch **only** `verify.py` and
+  `refine.py`'s new optional `--translation-output` (both invoked solely inside
+  that branch, or -- for `refine.py` -- also by `--use-refiner`, where the new
+  arg is simply not passed), plus the `--raw-prompt` / `--translation-output`
+  args added to the branch's stage calls. `refine.py` with `--use-refiner` but
+  no `--translation-output` behaves exactly as before. Guards: `--use-verify-loop` without `--use-refiner`
+  -> explicit `SystemExit`; `--use-verify-loop` with `--backbone hunyuan3d` ->
+  explicit `SystemExit` (the verifier needs the stage (5) renders hunyuan3d
+  does not produce).
 - **Litmus / regression scripts** (`experiments/`): `week5_mllm_verifier_litmus.py`
   (v1 single-JSON fail -> v2 montage fixes VRAM but rubber-stamps -> v3
-  decomposed, 7/7 scenarios correct, greedy byte-identical x3);
-  `week5_verifier_discrimination_probe.py` (why the JSON call fails);
-  `week5_verify_regression.py` (imports the real `verify.py`, 9/9: the 7 v3
-  scenarios + the e2e horse unchanged, gnome now `unknown`).
+  decomposed, 7/7 scenarios correct, greedy byte-identical x3; **standalone --
+  defines its own `verify()`, NOT updated for the week-6 signature, kept as the
+  frozen v1->v3 record**); `week5_verifier_discrimination_probe.py` (why the
+  JSON call fails); `week5_verify_regression.py` (imports the real `verify.py`,
+  updated to the `raw_prompt` signature with identity-focused raw prompts, still
+  9/9: the 7 v3 scenarios + the e2e horse unchanged, gnome `unknown`);
+  `week6_verifier_scope_litmus.py` (the week-6 attribute-scope check -- see
+  below).
 
 ### Prompt Refiner -- REVISE pass added week 5
 
@@ -494,11 +597,274 @@ rate down to 4/8 for no real pipeline reason (mug/teapot recovered on the iter1
 re-render; blue-ceramic-teapot stayed stuck and was rejected at max iters).
 Replacing it with the closed-form multiple choice (`20260829-130718`) fixed all
 three (7/8, regression still 9/9). The one remaining reject (`metal wall clock`)
-is genuine: the refiner enriches "a metal wall clock" with "convex glass face",
-then the verifier's own `glass wall clock?` question fails on the TripoSR render
--- an attribute the *refiner* introduced, not the user. Worth revisiting in
-week 6 whether the verifier should only check **user-stated** attributes, not
-refiner-added ones.
+is genuine *for that week-5 code*: the refiner enriches "a metal wall clock"
+with "convex glass face", then the verifier's own `glass wall clock?` question
+fails on the TripoSR render -- an attribute the *refiner* introduced, not the
+user. **Resolved in week 6** by the attribute-scope fix below (verifier checks
+only **raw-prompt** attributes) -- `metal wall clock` now accepts.
+
+### Verifier attribute-scope fix -- week 6 (done)
+
+The week-5 note above asked "should the verifier only check user-stated
+attributes?". Decision: **yes** (matches the "Proposed Method" chapter -- the
+MLLM compares the render against *the user's original sentence*). Implemented in
+`pipeline/verifier/verify.py`:
+
+- Attribute words (`COLORS` / `MATERIALS` / new `PATTERNS`) are parsed from the
+  **raw user prompt** (`--raw-prompt`), never from the refiner's enriched
+  sentence. Identity check + the `<object>` noun still come from `--prompt`
+  (the refined sentence). `verify()` gained a matching second positional arg.
+- New `PATTERNS = {floral, geometric, striped, plain}` list, same trigger /
+  yes-no-question shape as colour/material -- closes the week-5 "floral pattern
+  not verified" gap for the vase family.
+- **No default-path change:** `verify.py` is only invoked inside
+  `run_verify_loop()`; `--use-verify-loop` OFF is still byte-identical to the
+  week-2 baseline. The only orchestrator edits are the `--raw-prompt` /
+  `--translation-output` args added to the loop's stage calls.
+- **Language bridge (Task 3, week-6).** For non-English input the string
+  `verify.py` keyword-matches `COLORS`/`MATERIALS`/`PATTERNS` against is the
+  **stage-(1a) literal fa->en translation** (`prompt_translation.txt`), not the
+  Persian raw text and not the (1b) enriched sentence. English input is
+  unchanged (matches on the raw prompt). See the "`verify.py` CLI (week-6)"
+  bullet above; `refine.py --translation-output` in the Prompt Refiner section.
+  This replaces the earlier "Persian raw prompt -> identity-only" limitation:
+  a translated Persian prompt now gets its colour/material/pattern words
+  checked, in English.
+
+**Fast regression (`experiments/week6_verifier_scope_litmus.py` -- replays the
+real `verify()` over the week-5 sweep `20260829-130718`'s on-disk renders, so
+stages (1)-(5) inputs are byte-identical to week 5 and any verdict change is
+purely the scope fix; output under
+`results/experiments/week6_verifier_scope/`):**
+
+| check | result |
+|---|---|
+| week-5 accepts that still accept | **7/7** (no regression) |
+| `a metal wall clock` (week-5: reject at max iters) | **flips to accept** -- raw prompt has only "metal"; `metal wall clock?` -> "Yes"; the refiner-added `glass` question is no longer asked |
+| new accept rate on the 8-sample set | **8/8** |
+| `PATTERNS` question fires (extra case, raw = "...floral pattern") | **yes** -- `floral vase?` -> "Yes" -> pass |
+| identity regression `week5_verify_regression.py` (updated to the new signature) | **9/9**, unchanged |
+
+VRAM peak 3128 MiB reserved -- unchanged. Note the 8/8 is on the same small
+hand-picked week-5 sample; it is **not** the week 6-7 quantitative Accept-rate
+figure (that is still CLIP Score / ImageReward on the full prompt set). What
+this litmus establishes is narrower: the scope fix removes one class of false
+reject (refiner-introduced attributes) without regressing any week-5 accept.
+
+### First full Persian verify-loop run (week 6) -- run `20260830-084752`
+
+`run_baseline.py --prompt "یک گلدان تزئینی با طرح گل" --use-refiner
+--use-sparse-cond --use-verify-loop --backbone triposr --seed 42` -- the first
+end-to-end test of the reject/regenerate loop on **Persian** input. Completed
+cleanly (exit 0); **FINAL: REJECTED at max iters (2)** -- a valid data state,
+not an error.
+
+**The language bridge and PATTERNS worked exactly as designed:**
+- (1a) translation: `"a decorative vase with floral design"` -- byte-matches
+  the documented Qwen3 output (NLLB-litmus table item #12).
+- (1b) enrich iter0: `"A ornate porcelain vase with intricate floral patterns,
+  featuring a glossy surface and a slender stem, ..."`;
+  (1b) REVISE iter1: `"A detailed floral porcelain vase with a glossy surface
+  and a slender stem, ..."`.
+- attr-match proxy = the (1a) translation (logged), NOT the Persian text, NOT
+  the enriched sentence. **PATTERN trigger fired**: `"floral"` detected ->
+  `floral vase?` -> "Yes" -> **pass** (both iters). `vase` **is** in
+  `KNOWN_OBJECTS` (`wall clock, vase, chair, clock, mug, teapot, horse`) -- no
+  scope-creep decision needed.
+- Sparse Conditioning engaged both iters (T=0.1): iter0 kept 323/1025 tokens,
+  mesh v=107993 f=216010 **volume +0.2364 watertight**; iter1 kept 305/1025,
+  mesh v=86809 f=173586 **volume +0.2010 watertight**. Geometry-health gate
+  passes; no SHA regression check applies (new prompt; SHA regression is only
+  defined for the flag-OFF path).
+
+**Why it was rejected -- verifier IDENTITY, not attributes.** On both iters the
+0.5B verifier, shown the 2x3 montage of the TripoSR mesh renders, answered the
+closed-form identity question with **`teapot`** (expected `vase`) -> `identity:
+fail` -> reject; the REVISE pass could not move it. This is a
+verifier-perception / geometry-quality outcome (a narrow-necked slender-stem
+vase render reads as a teapot to the small model), **not** a wiring, language-
+bridge, or PATTERNS problem -- those all behaved correctly. Logged as a
+finding; not to be "fixed" by padding `KNOWN_OBJECTS` or prompt-engineering the
+identity question (week-5 stop-rule). Timings: total 351s (2 full iters); VRAM
+peak across stages 5844 MiB reserved / 5937 MiB nvidia-smi (stage (2) SD-Turbo,
+as always).
+
+  *Update (Task 6): this run is Group A #12 of the Patch #11 sweep. Re-verified
+  against its cached renders with the binary-identity verifier, iter0 now
+  ACCEPTS (`vase?` -> Yes, `floral vase?` -> Yes) -- the old `teapot`
+  mis-identification was the N-way head, not perception. See
+  `verify_corrected.json` in the run dir.*
+
+### Identity question: N-way multiple choice -> per-prompt binary (week 6, Task 6)
+
+**Why the redesign.** The Patch #11 sweep (below) needs the verifier to cover
+16 object families, not the week-5 7. 9 of the 12 test families (table, sofa,
+bed, plate, bowl, wrench, screwdriver, tape measure, candle holder) were not in
+`KNOWN_OBJECTS`, so their correct answer was not even an option -> auto-reject
+on `identity: unknown` regardless of mesh quality. The 12-prompt set was fixed
+**before** the sweep, so growing the object set is legitimate (unlike the
+post-hoc "gnome" rejection).
+
+**A straight expansion of the multiple-choice list fails -- measured.** With
+`KNOWN_OBJECTS` = 16 shown as `[...16 words..., other]`, the 0.5B model's N-way
+decision head **collapses: it answers "chair" for almost every render**. On the
+SAME cached renders (no regen): `week5_verify_regression` **9/9 -> 5/9**
+(vase/mug/horse all -> "chair"); `week6_verifier_scope_litmus` **7/7 -> 4/7**
+week-5 accepts, sample rate **8/8 -> 5/8**. The week-5 discrimination probe had
+already shown the model's *perception* and its *direct binary* comparison are
+fine at this scale -- only the structured N-way head breaks (same failure class
+as the original single-JSON call).
+
+**The fix (implemented): identity is now ONE binary yes/no, like every
+attribute question.**
+- `KNOWN_OBJECTS` kept at the 16-family list, but used **only** for Python-side
+  whole-word (`\b...\b`) keyword matching against the **proxy string**
+  (`raw_prompt` -- the English prompt, or stage (1a)'s fa->en translation).
+  Never shown to the model. (The `\b` match also fixes "table" matching
+  "adjus*table*" -> "an adjustable wrench" no longer resolves to `table`.)
+- If a keyword matches -> ask *"Does the image show a `<keyword>`? Answer yes
+  or no."*, parse with the same `yn()` as colour/material/pattern. yes ->
+  `identity_status="pass"`, no/unparseable -> `"fail"`.
+- No keyword -> `identity_status="unknown"` -> conservative reject, attribute
+  questions skipped (unchanged week-5 default).
+- `IDENTITY_CHOICES` / `_pick_choice()` deleted. `ref_prompt` (the refined
+  sentence) is now **output metadata only** -- identity AND attributes both key
+  off the proxy string.
+- `accept` / `reason` still assembled in Python.
+
+**Regression (cached renders, no regen) -- CLEAN, matches the Task-2 baseline:**
+
+| check | N-way (16-opt) | **binary (this fix)** |
+|---|---|---|
+| `week5_verify_regression` (9 cases) | 5/9 | **9/9** |
+| `week6_verifier_scope_litmus` week-5 accepts | 4/7 | **7/7** |
+| `week6` -- `metal wall clock` flip reject->accept | (lost in noise) | **preserved** |
+| `week6` -- 8-sample accept rate | 5/8 | **8/8** |
+| `week6` -- PATTERNS question fires | yes | **yes** |
+
+The 0.5B model answers the binary identity question cleanly ("Yes" /
+"No, the image does not show a ...") -- exactly as the week-5 probe predicted.
+
+### Patch #11 fa/en sweep
+
+`scripts/eval/patch11_fa_en_sweep.py` (new; resumable; no pipeline change --
+spawns `run_baseline.py` per prompt, parses its outputs) runs the 12 Patch #11
+Persian prompts (Group A) paired with correct-English equivalents (Group B)
+through the full `--use-refiner --use-sparse-cond --use-verify-loop` path,
+seed 42. Output: `results/eval/patch11_fa_en_sweep/<ts>/summary.{csv,json}`.
+
+Sweep dir `20260830-091132` -- **complete, 24/24**. Provenance per item is in
+`summary.{csv,json}` (`reverified` / `rerun` columns):
+- **11 items `replay`** (A02 A03 A07 A11 A12, B02-B07): ran first under the
+  broken 16-option verifier, then re-verified in place against their cached
+  renders with the binary verifier
+  (`experiments/task6_reverify_completed_sweep.py`; writes
+  `<run_dir>/verify_corrected.json`, `runs.tsv` `*-reverified`; `parse_run`
+  prefers the sidecar). Their FINAL verdict came from **iter0**, so the stale
+  REVISE feedback never touched them.
+- **8 items `rerun`** (A01 A04 A05 A06 A08 A09 A10, B01): their Task-6 replay
+  verdict came from **iter1**, whose mesh was built from a REVISE fed a
+  broken-verifier reason (noise). Re-run FULL from scratch under the binary
+  verifier (`experiments/task7_rerun_iter1_contaminated.py`, `runs.tsv`
+  `done-rerun`) so any 2nd iteration gets a real REVISE reason.
+- **5 items `fresh`** (B08-B12): ran directly under the binary verifier.
+
+**Result -- Group A "6/12 accept" resolved into 3 numbers (Task 8, classified
+against `experiments/nllb_litmus.py`'s expected-object rubric;
+`identity_classification` per row in `summary.{csv,json}`):**
+
+| Group A class | n | items |
+|---|---|---|
+| **genuine_accept** (accept, matched keyword == rubric's expected object) | **5** | A01 A03 A07 A11 A12 |
+| **spurious_accept** (accept, but matched a DIFFERENT in-vocab object) | **1** | A02 |
+| **correctly_rejected** (reject, `identity_status=unknown`) | **6** | A04 A05 A06 A08 A09 A10 |
+
+Group B: **12 / 12, all genuine_accept**.
+
+The Task-7 re-run moved **A01** and **B01** ("a wooden table" / میز چوبی ->
+"a wooden table") from reject to accept: iter0 still fails identity ("tabletop"
+render reads as not-a-table), but with a *real* reject reason the REVISE pass
+rewrites to "...dining table with a clear visible leg design", whose render
+passes `table?` -> Yes. Under the stale-noise REVISE in Task 6 that recovery
+did not happen.
+
+The 6 `correctly_rejected` are all **`identity: unknown`** -- the Qwen3-1.7B
+fa->en translation produced a word not in `KNOWN_OBJECTS`, so the object was
+lost at the **translation stage**, not the verifier (بشقاب -> "a flashlight",
+کاسه سفالی -> "A sandal case", قوری -> "a blue tea bag", پیچ‌گوشتی -> "a
+two-pronged pliers", متر نواری -> "a metal wire strip", شمعدان -> "a red
+candle").
+
+**Structural finding (discussion-chapter limitation): translation-induced
+object substitution is INVISIBLE to the verifier when the mistranslation lands
+on another in-vocabulary term.** Concrete case A02: "مبل تک‌نفره" (a one-seat
+sofa) -> stage (1a) mistranslates to **"a single bed"** -> stage (1b) enriches a
+bed -> t2i renders a bed -> the verifier's identity ground truth is
+`parse_object("a single bed")` = `"bed"` -> it asks *"Does the image show a
+bed?"* -> "Yes" -> **the whole pipeline self-consistently and confidently
+accepts a bed for a sofa prompt.** This is *worse* than an out-of-vocabulary
+`identity: unknown` reject: that is a caught failure, this is a **false
+positive** the pipeline cannot see, because identity ground truth is derived
+from the same Stage-1 translation that is already wrong. On this held-out-style
+set it is 1/12, but it is a real class, not noise. It is the motivating case
+for the (separately tracked) **Task 9 translation-fidelity self-check** -- an
+independent check that the Stage-1 translation actually denotes the source
+object, since nothing downstream can. Interpretation / adopt-reject stays the
+architecture chat's call against `summary.csv` -- not decided here.
+
+Anomaly to ignore: `wall_s` for B03 (~26000s) / B07 (~780s) is inflated -- those
+runs straddled an idle gap / session boundary; artifacts and verdicts are
+unaffected.
+
+### Held-out final-ablation sweep (Task 10)
+
+`scripts/eval/final_ablation_sweep.py` (new; resumable via `runs.tsv` like the
+Patch #11 sweep; no pipeline change). A **held-out** 20-prompt set (20 English +
+20 Persian equivalents, `EN_PROMPTS` / `FA_PROMPTS` in the script) with **zero
+overlap** with the Week 3-6 dev set of 12 Persian prompts -- every object one of
+the 16 `KNOWN_OBJECTS` families, balanced coverage (each family >=1; wall clock
+/ candle holder / vase / chair x2), and COLORS/MATERIALS/PATTERNS each exercised
+with >=2 values >=2x. This is the set for the final CLIP Score / ImageReward
+table, so the dev 12 stay uncontaminated.
+
+Conditions (cumulative): 1 baseline (no flags), 2 `--use-refiner`, 3
+`+--use-sparse-cond`, 4 `+--use-verify-loop`; all `--backbone triposr --seed
+42`. **20 English x 4 conditions + 20 Persian x cond 4 only = 100 runs.** The
+Persian cond-4 runs are a held-out re-confirmation of the Patch #11
+Persian-vs-English accept-rate gap without a separate sweep. Output:
+`results/eval/final_ablation_sweep/<ts>/summary.{csv,json}`. CLIP Score /
+ImageReward are a **separate follow-up** -- this task only produces the
+render/mesh artifacts + the accept/iters/identity/attr/translation/wall table
+(cond 1-3 have no verify verdict; those columns read `n/a`).
+
+**(a) `parse_object` precedence hardening (Task 10 pre-check).** Overlapping
+`KNOWN_OBJECTS` entries ("wall clock" vs "clock", "tape measure" vs a bare word)
+were resolved correctly only because the multi-word entries happened to be
+written first in the list. Hardened: `parse_object` now iterates
+`_KNOWN_BY_SPECIFICITY = sorted(KNOWN_OBJECTS, key=(word-count, char-len),
+reverse=True)` -- most-specific-first, **independent of list order**, so a
+reorder / new entry can't silently break it. Behaviour on the current 16-list
+is unchanged. Verified: `experiments/task10_precheck_parse_object.py` 11/11
+("a round black metal wall clock" -> `wall clock`, "a square wooden wall clock
+..." -> `wall clock`, "a plain green alarm clock" -> `clock`), and
+`week5_verify_regression` 9/9 + `week6_verifier_scope_litmus` 7/7 + flip + 8/8
+still clean.
+
+**(b) Held-out items #11 and #16 trigger 3 attribute categories at once by
+design** -- #11 "a white porcelain teapot with a floral pattern" (colour
+`white` + material `porcelain` + pattern `floral`), #16 "a blue ceramic plate
+with a geometric pattern" (`blue` + `ceramic` + `geometric`). This is a
+deliberate verifier-scope stress test (all three of COLORS/MATERIALS/PATTERNS
+firing in one verify call), **not** a flaw in the prompt set.
+
+**(c) Persian held-out items #14 and #19 are expected to reproduce known
+mistranslations.** #14 "یک مبل سه‌نفره پارچه‌ای سبز" may translate with "bed" /
+without "sofa" (the Week-3/Patch-11 "مبل -> bed" pattern -- "sofa" is not a
+robust Qwen3-1.7B output for مبل), and #19 "یک پیچ‌گوشتی چهارسو با دسته‌ی آبی"
+may translate to "pliers" / another tool (the "پیچ‌گوشتی -> pliers" pattern). If
+they occur, that is **confirmation of an already-documented structural
+limitation of the Qwen3-1.7B fa->en stage** (see the Patch #11 sweep result
+above), NOT a new bug to investigate.
 
 ## Time Management
 If I ask how progress is going, be honest about whether we're behind the current week's plan (per the "Proposed Method Chapter" file) or not, and if we are behind, suggest how to compress the remaining work.

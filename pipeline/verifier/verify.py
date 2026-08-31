@@ -9,20 +9,42 @@ Design = the "decomposed verifier" validated in week 5
 (experiments/week5_mllm_verifier_litmus.py, v3: 7/7 scenarios correct, greedy
 byte-identical x3, ~3.1GB reserved peak). The single {"accept": bool, "reason":
 str} JSON call was tried first and FAILED -- the 0.5B model rubber-stamped
-"accept" for every plausible mismatch. What works instead:
+"accept" for every plausible mismatch. What works instead -- ALL questions are
+direct yes/no against the 2x3 montage of the 6 render views:
 
-  (a) IDENTITY question on a 2x3 montage of the 6 render views -- CLOSED-FORM:
-      "Which of these best matches the object in the image: [<KNOWN_OBJECTS>,
-      other]? Answer with exactly one word from this list." -> compare the
-      picked word against the object family parsed from --prompt (the refined
-      English sentence stage (1) produced). The earlier OPEN form ("what single
-      object is shown?") too often came back "Yes" on the 0.5B model, which then
-      defaulted to reject for no real reason (week-5 follow-up).
-  (b) one ATTRIBUTE yes/no question per colour / material word explicitly
-      present in --prompt: "Does the image show a <attr> <object>? Answer yes
-      or no."
+  (a) IDENTITY -- ONE binary yes/no (week-6, Task 6): "Does the image show a
+      <family>? Answer yes or no.", where <family> is the KNOWN_OBJECTS entry
+      found in the proxy string by whole-word Python matching (see below). No
+      keyword found -> identity_status="unknown" -> conservative reject.
+  (b) one ATTRIBUTE yes/no per colour / material / pattern word explicitly
+      present in the proxy string, from fixed COLORS/MATERIALS/PATTERNS lists:
+      "Does the image show a <attr> <family>? Answer yes or no."
   accept = (identity_status == "pass") AND all(attribute_pass);  reason is
   built HERE in Python, not taken from the model's free text.
+
+Why binary and not N-way multiple choice (week-6 pivot, Task 6): the week-5
+identity question was CLOSED-FORM multiple choice -- "Which of these best
+matches...: [<all KNOWN_OBJECTS words>, other]?". That worked while
+KNOWN_OBJECTS was 7 families, but the Patch #11 sweep needs 16, and at 16
+options the 0.5B model's structured N-way decision head COLLAPSES -- it
+answers "chair" for almost every render (week5_verify_regression 9/9 -> 5/9,
+week6_verifier_scope_litmus 7/7 -> 4/7 on the SAME cached renders; empirical,
+gathered on the pre-committed 12-prompt test set, see CLAUDE.md Week 6). The
+week-5 discrimination probe had already shown the model's PERCEPTION and its
+DIRECT BINARY comparison are both fine at this scale -- only the N-way head
+breaks. So KNOWN_OBJECTS is now used ONLY for Python-side whole-word keyword
+matching (never shown to the model), and identity is one yes/no like every
+attribute question.
+
+Proxy string (week-6 language bridge): identity keyword AND colour/material/
+pattern words all come from `raw_prompt` -- the user's English prompt, or, for
+a non-English input, stage (1a)'s literal fa->en translation that the
+orchestrator passes in. `ref_prompt` (the refined enriched sentence) is kept
+only as output metadata now -- it is NOT used to pick the object or the
+attributes (the refiner's additions must not be able to cause a reject, and
+the enriched sentence is not a reliable identity anchor). A non-English input
+with no translation proxy yields no attribute questions and, if it has no
+English object keyword either, identity_status="unknown".
 
 Why a montage and not 6 separate <image> tokens: 6 AnyRes images = ~8.9k tokens
 -> ~12.8GB reserved on the 6GB card (shared-memory thrash, ~240s/call). One
@@ -30,8 +52,14 @@ montage image = ~1 image of tokens, ~3GB, ~12-35s per verify depending on how
 many attribute questions the prompt triggers.
 
 CLI:
-    verify.py --prompt "<refined English sentence>" --renders-dir <dir with view_*.png>
+    verify.py --prompt "<refined English sentence>" --raw-prompt "<proxy string>"
+              --renders-dir <dir with view_*.png>
               [--output <verify.json path>]   [--montage-out <png path>]
+    --prompt      : stage (1) refined English sentence -- kept only as output
+                    metadata (week-6: no longer used to pick object/attributes).
+    --raw-prompt  : the proxy string -- the ONLY source of the identity keyword
+                    AND the colour / material / pattern words. English raw
+                    prompt, or stage (1a)'s fa->en translation for non-English.
 
 Stdout contract (parsed by scripts/run_baseline.py --use-verify-loop):
     [VERIFY] accept=<True|False> reason=<one line, code-built>
@@ -60,14 +88,19 @@ MODEL_ID = os.environ.get(
     os.path.join(PROJECT_ROOT, "third_party", "llava-onevision-qwen2-0.5b-ov-hf"),
 )
 
-# The real evaluation object families (week 6-7). Deliberately NOT padded with
-# one-off / synthetic test objects -- anything outside this list legitimately
-# resolves to identity_status="unknown". Multi-word entries first so
-# "wall clock" wins over "clock" when matched as a substring of the lower-cased
-# refined prompt; the LAST word is both the head noun checked against the
-# identity answer and the closed-form choice shown to the model.
+# The real evaluation object families -- the 16 of the pre-committed Patch #11
+# 12-prompt test set (week-5 7 + week-6 table/sofa/bed/plate/bowl/wrench/
+# screwdriver/tape measure/candle holder). Used ONLY for whole-word Python
+# keyword matching against the proxy string (parse_object) -- NEVER rendered as
+# multiple-choice options for the model (see the module docstring: the 16-option
+# N-way question collapses the 0.5B model to "chair"). List order here does not
+# matter: parse_object tries `_KNOWN_BY_SPECIFICITY` (most words / longest
+# first) so "wall clock" always beats "clock". Anything outside this list ->
+# identity "unknown" -> conservative reject.
 KNOWN_OBJECTS = [
-    "wall clock", "vase", "chair", "clock", "mug", "teapot", "horse",
+    "wall clock", "tape measure", "candle holder",
+    "vase", "chair", "clock", "mug", "teapot", "horse",
+    "table", "sofa", "bed", "plate", "bowl", "wrench", "screwdriver",
 ]
 COLORS = {
     "red", "orange", "yellow", "green", "blue", "purple", "violet", "pink",
@@ -80,39 +113,54 @@ MATERIALS = {
     "terracotta", "leather", "fabric", "concrete", "aluminium", "aluminum",
     "cast-iron",
 }
+# Surface pattern / motif -- a third fixed-list attribute category, parallel to
+# COLORS / MATERIALS (week-6). Only checked when the RAW user prompt explicitly
+# contains one of these words. A pattern the user names that is not in this list
+# is simply not verified ("other" = out of scope), exactly as an unlisted colour
+# or material would be.
+PATTERNS = {"floral", "geometric", "striped", "plain"}
 
-# Closed-form identity question (week-5 follow-up). The open question
-# ("What single object is shown?") too often came back "Yes" on the 0.5B model
-# -- a non-answer that then defaulted to reject and depressed the first-attempt
-# Accept rate for no real reason. Forcing a pick from KNOWN_OBJECTS + "other"
-# uses the same recipe that made the yes/no attribute questions reliable.
-IDENTITY_CHOICES = sorted({o.split()[-1] for o in KNOWN_OBJECTS})
-IDENTITY_Q = ("Which of these best matches the object in the image: ["
-              + ", ".join(IDENTITY_CHOICES)
-              + ", other]? Answer with exactly one word from this list.")
+# Identity question -- ONE binary yes/no (week-6, Task 6), same shape as the
+# attribute questions. NOT multiple-choice: showing the 0.5B model the full
+# KNOWN_OBJECTS list as options collapses it to "chair" (module docstring).
+IDENTITY_Q = "Does the image show a {obj}? Answer yes or no."
 ATTR_Q = "Does the image show a {attr} {obj}? Answer yes or no."
+
+# Match order = MOST SPECIFIC FIRST (more words, then longer), independent of
+# how KNOWN_OBJECTS happens to be written above. This guarantees "wall clock"
+# beats "clock", "candle holder" beats any bare word, etc. -- so a reorder or
+# a new entry can't silently break precedence (Task 10 pre-check).
+_KNOWN_BY_SPECIFICITY = sorted(
+    KNOWN_OBJECTS, key=lambda o: (len(o.split()), len(o)), reverse=True
+)
 
 
 def parse_object(text):
-    """The KNOWN_OBJECTS entry named in `text`, or None.
+    """The KNOWN_OBJECTS entry named in `text` (whole-word match), or None.
 
-    NO last-token fallback: every refiner sentence ends "...under soft even
-    studio lighting.", so a trailing-token fallback always resolved to
-    'lighting' for any object outside KNOWN_OBJECTS and made stage (6) reject
-    it for a nonsense reason (week-5 bug). When this returns None the caller
-    treats identity as 'unknown' -> reject, and does NOT run attribute
-    questions. KNOWN_OBJECTS is deliberately scoped to the real evaluation
-    object families (week 6-7), not padded with one-off test cases."""
+    Whole-word (\\b...\\b), not raw substring: KNOWN_OBJECTS includes short
+    common words like 'table'/'bed'/'plate', and a raw `"table" in text` would
+    match "adjus*table*" -> "an adjustable wrench" would resolve to 'table'.
+    Candidates are tried MOST-SPECIFIC-FIRST (`_KNOWN_BY_SPECIFICITY`), so
+    "a ... wall clock" -> "wall clock" (never "clock"), while "an alarm clock"
+    -> "clock".
+
+    `text` is the proxy string (raw English prompt, or fa->en translation).
+    When this returns None the caller sets identity_status='unknown' -> reject,
+    and does NOT run attribute questions (unchanged conservative default)."""
     p = text.lower()
-    for obj in KNOWN_OBJECTS:
-        if obj in p:
+    for obj in _KNOWN_BY_SPECIFICITY:
+        if re.search(r"\b" + re.escape(obj) + r"\b", p):
             return obj
     return None
 
 
 def parse_attributes(prompt):
+    """Colour / material / pattern words explicitly present in `prompt`, in
+    first-seen order. `prompt` is the RAW user prompt (week-6): the refiner's
+    additions must not be verified."""
     toks = re.findall(r"[a-z]+", prompt.lower())
-    seen, colors, mats = set(), [], []
+    seen, colors, mats, patterns = set(), [], [], []
     for t in toks:
         if t in seen:
             continue
@@ -121,7 +169,9 @@ def parse_attributes(prompt):
             colors.append(t)
         elif t in MATERIALS:
             mats.append(t)
-    return colors, mats
+        elif t in PATTERNS:
+            patterns.append(t)
+    return colors, mats, patterns
 
 
 def yn(answer):
@@ -167,45 +217,50 @@ def ask(model, processor, montage, question, max_new_tokens):
     return processor.decode(out[0][in_len:], skip_special_tokens=True).strip()
 
 
-def _pick_choice(id_ans):
-    """Which IDENTITY_CHOICES word the model picked from the closed-form list,
-    or None (it answered 'other', 'Yes', or anything off-list)."""
-    words = re.findall(r"[a-z]+", id_ans.lower())
-    return next((c for c in IDENTITY_CHOICES if c in words), None)
+def _attr_kind(attr):
+    if attr in COLORS:
+        return "color"
+    if attr in MATERIALS:
+        return "material"
+    return "pattern"
 
 
-def verify(model, processor, montage, ref_prompt):
-    """Decomposed verifier. identity_status is one of:
-      "pass"     -- prompt names a known object AND the model picked its family
-      "fail"     -- prompt names a known object, model picked a DIFFERENT family
-      "unknown"  -- prompt has no known object anchor, or the model picked
-                    "other" / gave a non-answer. Conservative default: reject,
-                    and skip the attribute questions (identity already failed).
+def verify(model, processor, montage, ref_prompt, raw_prompt):
+    """Decomposed verifier -- identity + attributes, verdict assembled in Python.
 
-    The identity question is closed-form (IDENTITY_Q: pick one of
-    IDENTITY_CHOICES + "other"). The open "what object is this?" form too often
-    returned "Yes" on the 0.5B model."""
-    expected = parse_object(ref_prompt)          # str (KNOWN_OBJECTS entry) or None
+    identity_status:
+      "pass"     -- the proxy names a KNOWN_OBJECTS family AND the model answers
+                    "yes" to "Does the image show a <family>?"
+      "fail"     -- the proxy names a family, model answers "no" (or unparseable)
+      "unknown"  -- the proxy names no KNOWN_OBJECTS family. Conservative
+                    default: reject, and skip the attribute questions.
 
-    id_ans = ask(model, processor, montage, IDENTITY_Q, 8)
-    picked = _pick_choice(id_ans)                # IDENTITY_CHOICES word or None
+    Week-6 (Task 6): identity is ONE binary yes/no, not an N-way multiple choice
+    over KNOWN_OBJECTS -- the 16-option list collapsed the 0.5B model to "chair"
+    (module docstring). KNOWN_OBJECTS is used only for `parse_object`'s
+    whole-word keyword match, never shown to the model.
 
-    if expected is None or picked is None:
+    `raw_prompt` = the proxy string: source of BOTH the identity keyword and the
+    colour/material/pattern words. `ref_prompt` (refined sentence) is output
+    metadata only now."""
+    expected = parse_object(raw_prompt)     # KNOWN_OBJECTS entry in the proxy, or None
+
+    if expected is None:
         identity_status = "unknown"
-    elif expected.split()[-1] == picked:
-        identity_status = "pass"
+        id_ans = ""
     else:
-        identity_status = "fail"
+        id_ans = ask(model, processor, montage, IDENTITY_Q.format(obj=expected), 8)
+        identity_status = "pass" if yn(id_ans) is True else "fail"
 
     attrs = []  # dict per attribute -- NOT collected when identity is unknown
     if identity_status != "unknown":
-        colors, mats = parse_attributes(ref_prompt)
-        for attr in colors + mats:
+        colors, mats, patterns = parse_attributes(raw_prompt)   # proxy string
+        for attr in colors + mats + patterns:
             raw = ask(model, processor, montage,
                       ATTR_Q.format(attr=attr, obj=expected), 8)
             v = yn(raw)
             attrs.append({
-                "kind": "color" if attr in COLORS else "material",
+                "kind": _attr_kind(attr),
                 "attr": attr, "raw_answer": raw, "yn": v, "passed": v is True,
             })
 
@@ -213,34 +268,41 @@ def verify(model, processor, montage, ref_prompt):
     accept = (identity_status == "pass") and attribute_pass
 
     if identity_status == "unknown":
-        bits = [f"identity: unknown (model picked {id_ans!r}, not a known "
-                f"family) -- defaulting to reject"]
+        bits = [f"identity: unknown (no KNOWN_OBJECTS family in proxy "
+                f"{raw_prompt!r}) -- defaulting to reject"]
     else:
         bits = [f"identity: {identity_status} "
-                f"(picked {picked!r} vs expected {expected!r})"]
+                f"(asked '{expected}?' -> {id_ans!r})"]
     for a in attrs:
         bits.append(f"{a['kind']}: {'pass' if a['passed'] else 'fail'} "
                     f"(asked '{a['attr']} {expected}?' -> {a['raw_answer']!r})")
     if identity_status == "unknown":
         bits.append("attributes: not checked (identity unknown)")
     elif not attrs:
-        bits.append("attributes: none stated in prompt -> skipped")
+        bits.append("attributes: none stated in proxy -> skipped")
     reason = " | ".join(bits)
 
     return {
         "accept": bool(accept), "reason": reason, "object": expected,
-        "identity_answer": id_ans, "identity_picked": picked,
+        "identity_answer": id_ans, "identity_picked": expected,
         "identity_status": identity_status,
         "identity_pass": identity_status == "pass",   # convenience for consumers
         "attributes": attrs, "attribute_pass": bool(attribute_pass),
-        "prompt": ref_prompt,
+        "prompt": ref_prompt, "raw_prompt": raw_prompt,
     }
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prompt", required=True,
-                    help="Refined English sentence from stage (1).")
+                    help="Refined English sentence from stage (1). Output "
+                         "metadata only (week-6 Task 6: NOT used to pick the "
+                         "object or the attributes).")
+    ap.add_argument("--raw-prompt", required=True,
+                    help="The proxy string: the ONLY source of the identity "
+                         "keyword and the colour/material/pattern words. The "
+                         "user's English prompt, or stage (1a)'s fa->en "
+                         "translation for a non-English input.")
     ap.add_argument("--renders-dir", required=True,
                     help="Directory holding the stage (5) view_*.png renders.")
     ap.add_argument("--output", help="Where to write verify.json "
@@ -275,17 +337,21 @@ def main():
     ).to("cuda")
     model.eval()
 
-    res = verify(model, processor, montage, args.prompt)
+    res = verify(model, processor, montage, args.prompt, args.raw_prompt)
     res["n_views"] = len(files)
     res["views"] = files
 
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False, indent=2)
 
-    print(f"[VERIFY] prompt   : {args.prompt}")
-    print(f"[VERIFY] object   : expected {res['object']!r}   "
-          f"raw answer {res['identity_answer']!r} -> picked {res['identity_picked']!r}  "
-          f"=> {res['identity_status'].upper()}")
+    print(f"[VERIFY] refined  : {args.prompt}  (metadata only)")
+    print(f"[VERIFY] proxy    : {args.raw_prompt}")
+    if res["object"] is None:
+        print(f"[VERIFY] identity : no KNOWN_OBJECTS keyword in proxy => UNKNOWN")
+    else:
+        print(f"[VERIFY] identity : keyword {res['object']!r}  "
+              f"asked 'Does the image show a {res['object']}?' -> "
+              f"{res['identity_answer']!r}  => {res['identity_status'].upper()}")
     for a in res["attributes"]:
         print(f"[VERIFY] {a['kind']:8s} '{a['attr']}' -> {a['raw_answer']!r}  "
               f"=> {'PASS' if a['passed'] else 'FAIL'}")
@@ -293,7 +359,8 @@ def main():
         if res["identity_status"] == "unknown":
             print("[VERIFY] attribute questions skipped (identity unknown)")
         else:
-            print("[VERIFY] no colour/material attribute stated -> attribute step skipped")
+            print("[VERIFY] no colour/material/pattern attribute in raw prompt "
+                  "-> attribute step skipped")
     print(f"[VERIFY] wrote    : {out_path}")
     # the contract line run_baseline.py parses:
     print(f"[VERIFY] accept={res['accept']} reason={res['reason']}")

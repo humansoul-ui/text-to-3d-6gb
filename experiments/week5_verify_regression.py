@@ -14,6 +14,13 @@ This imports the ACTUAL production verify() from pipeline/verifier/verify.py
     envs/mllm/bin/python experiments/week5_verify_regression.py
 
 Model loads once; ~10-40s per case depending on attribute-question count.
+
+Week-6 note: verify() gained a `raw_prompt` second arg (attributes are now read
+from the raw user prompt, not the refined sentence). The CASES here pass
+identity-focused raw prompts so these 9 assertions still test exactly the
+parse_object / identity-status behaviour they were written for; the raw-vs-
+refined attribute-scope behaviour is covered by
+experiments/week6_verifier_scope_litmus.py.
 """
 
 import datetime as _dt
@@ -54,18 +61,23 @@ R_MUG = os.path.join(BASELINE, "20260828-224341-triposr-a-mug", "renders")
 R_HORSE = os.path.join(BASELINE, "20260829-110629-triposr-a-wooden-rocking-horse", "renders")
 R_GNOME = os.path.join(BASELINE, "20260829-111742-triposr-a-garden-gnome", "iter0", "renders")
 
-# (title, ref_prompt, renders_dir, want_accept, expect_identity_status_or_None)
+# (title, ref_prompt, raw_prompt, renders_dir, want_accept, expect_identity_status)
+# raw_prompt is the week-6 second arg to verify() -- the source of attribute
+# words. These are kept identity-focused (no refiner-added attributes) so the 9
+# assertions still test exactly what they did before the signature change; the
+# raw-vs-refined attribute-scope behaviour is exercised separately in
+# experiments/week6_verifier_scope_litmus.py.
 CASES = [
-    ("1. vase (refined) -> vase renders",        P_VASE,  R_VASE,  True,  "pass"),
-    ("2. chair (refined) -> chair renders",      P_CHAIR, R_CHAIR, True,  "pass"),
-    ("3. wall clock (refined) -> clock renders", P_CLOCK, R_CLOCK, True,  "pass"),
-    ("4. mug (refined) -> mug renders",          P_MUG,   R_MUG,   True,  "pass"),
-    ("5. MISMATCH 'a blue chair' -> vase renders",     "a blue chair",       R_VASE,  False, "fail"),
-    ("6. MISMATCH 'a red ceramic vase' -> chair renders", "a red ceramic vase", R_CHAIR, False, "fail"),
-    ("7. MISMATCH 'a wooden chair' -> clock renders",  "a wooden chair",     R_CLOCK, False, "fail"),
-    ("8. E2E horse (refined) -> horse renders",  P_HORSE, R_HORSE, True,  "pass"),
+    ("1. vase (refined) -> vase renders",        P_VASE,  "a decorative vase",  R_VASE,  True,  "pass"),
+    ("2. chair (refined) -> chair renders",      P_CHAIR, "a wooden chair",     R_CHAIR, True,  "pass"),
+    ("3. wall clock (refined) -> clock renders", P_CLOCK, "a decorative wall clock", R_CLOCK, True,  "pass"),
+    ("4. mug (refined) -> mug renders",          P_MUG,   "a mug",              R_MUG,   True,  "pass"),
+    ("5. MISMATCH 'a blue chair' -> vase renders",     "a blue chair",       "a blue chair",       R_VASE,  False, "fail"),
+    ("6. MISMATCH 'a red ceramic vase' -> chair renders", "a red ceramic vase", "a red ceramic vase", R_CHAIR, False, "fail"),
+    ("7. MISMATCH 'a wooden chair' -> clock renders",  "a wooden chair",     "a wooden chair",     R_CLOCK, False, "fail"),
+    ("8. E2E horse (refined) -> horse renders",  P_HORSE, "a wooden rocking horse", R_HORSE, True,  "pass"),
     ("9. SYNTHETIC gnome (refined, out-of-vocab) -> gnome renders",
-     P_GNOME, R_GNOME, False, "unknown"),
+     P_GNOME, "a garden gnome", R_GNOME, False, "unknown"),
 ]
 
 
@@ -93,10 +105,10 @@ def main():
     out(f"loaded, reserved {torch.cuda.max_memory_reserved() / 1024**2:.0f} MiB\n")
 
     rows = []
-    for title, prompt, rdir, want_accept, want_status in CASES:
+    for title, prompt, raw_prompt, rdir, want_accept, want_status in CASES:
         montage, files = build_montage(rdir)
         t0 = time.time()
-        r = verify(model, processor, montage, prompt)
+        r = verify(model, processor, montage, prompt, raw_prompt)
         dt = time.time() - t0
         verdict_ok = (r["accept"] == want_accept)
         status_ok = (want_status is None or r["identity_status"] == want_status)
@@ -106,6 +118,7 @@ def main():
         out("=" * 78)
         out(f"CASE      : {title}")
         out(f"prompt    : {prompt!r}")
+        out(f"raw       : {raw_prompt!r}")
         out(f"renders   : {os.path.relpath(rdir, PROJECT_ROOT)}  ({len(files)} views)")
         out(f"time      : {dt:.1f}s")
         out(f"identity  : answer {r['identity_answer']!r}  status={r['identity_status']}  "

@@ -272,6 +272,16 @@ def main():
                     help="The refined sentence from the previous verify-loop "
                          "iteration (the one the verifier rejected). Required "
                          "with --feedback.")
+    ap.add_argument("--translation-output",
+                    help="Single mode only. If the fa->en translation pass (1a) "
+                         "runs (non-English input), also write its LITERAL "
+                         "output here -- the same string reported as "
+                         "'[REFINER] translated:' / the batch 'translation' "
+                         "field. Downstream (verify.py) uses this as the "
+                         "English proxy for COLORS/MATERIALS/PATTERNS keyword "
+                         "matching. NOT written when the input is already "
+                         "English (the caller then keeps the original text as "
+                         "the proxy).")
     args = ap.parse_args()
 
     single = bool(args.prompt is not None and args.output)
@@ -313,6 +323,15 @@ def main():
         os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
         with open(args.output, "w", encoding="utf-8") as f:
             f.write(final + "\n")
+        # Language bridge (Task 3): expose the literal fa->en translation so the
+        # verifier can keyword-match English COLORS/MATERIALS/PATTERNS against it
+        # instead of against the (non-English) raw prompt. Only when 1a actually
+        # ran -- an English input leaves tr None and no file is written.
+        if args.translation_output and tr is not None:
+            os.makedirs(os.path.dirname(os.path.abspath(args.translation_output)),
+                        exist_ok=True)
+            with open(args.translation_output, "w", encoding="utf-8") as f:
+                f.write(tr + "\n")
         print(f"[REFINER] mode      : {'revise (verify-loop)' if revise else 'normal'}")
         print(f"[REFINER] raw       : {args.prompt}")
         if revise:
@@ -320,6 +339,8 @@ def main():
             print(f"[REFINER] feedback  : {args.feedback}")
         if tr is not None:
             print(f"[REFINER] translated: {tr}")
+            if args.translation_output:
+                print(f"[REFINER] wrote tr  : {args.translation_output}")
         if is_fb:
             _fb_src = "PREV prompt" if revise else "RAW prompt"
             print(f"[REFINER] WARN fallback -> using {_fb_src}. reason={reason} "
