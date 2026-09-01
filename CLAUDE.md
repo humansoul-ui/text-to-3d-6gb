@@ -50,6 +50,8 @@ User prompt (Persian/English)
 | `refiner` | LLM Prompt Refiner -- Qwen3-1.7B (pipeline stage 1, Patch #3) | Qwen3 needs `transformers>=4.51.0`; pinned to `5.15.1` to match `mllm`/`sdturbo` (same proven `torch==2.13.0+cu130`). Deliberately its own venv (not `mllm`) so precision/version can move independently and the stage owns the whole card. Recreate: `virtualenv envs/refiner && envs/refiner/bin/pip install "torch==2.13.0" "transformers==5.15.1" accelerate safetensors`. Weights placed manually at `third_party/Qwen3-1.7B/` -- see `MODELS.md`. |
 | `sdturbo` | SD-Turbo / SDXL-Turbo | Needs `transformers>=4.45.0` (installed: `5.15.1`), `diffusers==0.40.0` |
 | `mask` | rembg background removal (pipeline stage 3) | `rembg[cpu]==2.0.69`, `numpy<2`; CPU-only onnxruntime (no CUDA provider) -- deliberately isolated so onnxruntime can never collide with the GPU envs' torch/numpy. Recreate: `virtualenv envs/mask && envs/mask/bin/pip install "rembg[cpu]==2.0.69" "numpy<2"`. Model file `~/.u2net/u2net.onnx` already present. |
+| `nllb` | NLLB-200-distilled-600M fa->en litmus (`experiments/nllb_litmus.py`, NOT pipeline) | `torch==2.13.0`, `transformers==5.15.1`, `sentencepiece`, `accelerate`. Weights manual at `third_party/nllb-200-distilled-600M/`. |
+| `eval_metrics` | CLIP Score + ImageReward (`scripts/eval/compute_metrics.py`, Task 12, read-only, NOT pipeline) | **`transformers==4.30.2`** (ImageReward's vendored BLIP needs `apply_chunking_to_forward`/`find_pruneable_heads_and_indices` from `transformers.modeling_utils`, removed in modern versions) + `timm==0.6.13` + `clip-anytorch` + `image-reward` (`--no-build-isolation`, and patch its `__init__.py` to guard the training-only `from .ReFL import *`). Full recreate line in `MODELS.md`. CLIP via `transformers.CLIPModel` (no open_clip -> avoids the timm-version clash). Weights manual at `third_party/clip-vit-base-patch32/` + `third_party/ImageReward/`. |
 
 Never suggest merging these into one shared environment -- this conflict has already been confirmed in practice. Always use `rembg[cpu]`, never `rembg[gpu]` (known cuDNN version conflict between onnxruntime-gpu and the CUDA libraries bundled with pip-installed torch). Each venv self-ignores via an `envs/<name>/.gitignore` containing `*` (virtualenv writes it), so no env is in git -- they are reproduced from these notes.
 
@@ -318,6 +320,51 @@ refiner's strong path; Persian input with `--use-refiner` on remains known-risky
 for less-common objects (unchanged from the Week-3 conclusion). A materially
 better fa->en stage would need a substantially larger / more multilingual model,
 which is out of scope on this hardware.
+
+### Translation-fidelity self-check (Patch #3 refinement, Task 9) -- REJECTED
+
+Motivated by the Task-8 / Task-11 finding that a mistranslation onto **another
+in-vocabulary object** ("مبل تک‌نفره" -> "a single bed") is invisible to the
+verifier. Idea: after Stage-1 (1a), make ONE extra greedy Qwen3-1.7B call --
+give it the raw Persian + the English translation and ask *"Does this
+translation correctly preserve the main object/concept from the original?
+Answer Yes or No only."* (same decoding as the rest of the refiner).
+
+- **Code:** `translation_fidelity_check(tok, model, raw_prompt, translation)` in
+  `pipeline/prompt_refiner/refine.py` (+ `_parse_yes_no`, a mirror of
+  `verify.py:yn()`). **NOT wired into `run_baseline.py`** -- kept as a
+  documented, callable-but-unused hook.
+- **Litmus:** `experiments/translation_fidelity_litmus.py`, PRIMARY test = the
+  original 12-item Week-3 dev set with the stored Stage-1 translations (labels:
+  reliable A01 A03 A07 A11 A12 / unreliable A02 A04 A05 A06 A08 A09 A10).
+- **Pre-committed adoption rule (locked before the run):** ADOPT iff all 5
+  reliable cases flagged reliable (0 false positives) AND >= 5 of 7 unreliable
+  cases flagged unreliable.
+
+**Result -- Qwen3-1.7B answers `Yes` to all 12** (incl. بشقاب -> "a flashlight",
+کاسه سفالی -> "A sandal case", شمعدان -> "a red candle"):
+
+| ground truth \ self-check | flagged_reliable | flagged_unreliable |
+|---|---|---|
+| reliable (5) | 5 | 0 |
+| unreliable (7) | **7** | **0** |
+
+(a) reliable flagged reliable = 5/5 (OK). (b) unreliable flagged unreliable =
+**0/7** (need >= 5). **-> DO NOT ADOPT.** The model rubber-stamps its own
+output -- same failure class as the original single-JSON verifier call (Week 5)
+and the N-way identity head (Task 6): the 0.5-1.7B models cannot critique a
+plausible-looking wrong answer.
+
+**Secondary (corroboration only, does NOT touch the locked criterion):** the
+same check on the 4 Task-11 held-out flagged cases (fa #1 #4 #11 #15, using
+their `final_ablation_sweep` translations) -- **all 4 also answered `Yes`**,
+including the clear object substitutions teapot->bowl (#11) and bed->chair
+(#15). Confirms zero discriminative power.
+
+Conclusion: an independent translation-fidelity gate at this model scale needs a
+different mechanism (a dedicated model, or a discrete round-trip / back-
+translation check), not a self-ask. The `translation_fidelity_check` function
+stays in `refine.py` as the recorded negative result; it is not called.
 
 ## Sparse Conditioning (Patch #2) -- added week 4
 
@@ -865,6 +912,169 @@ may translate to "pliers" / another tool (the "پیچ‌گوشتی -> pliers" pa
 they occur, that is **confirmation of an already-documented structural
 limitation of the Qwen3-1.7B fa->en stage** (see the Patch #11 sweep result
 above), NOT a new bug to investigate.
+
+#### Held-out sweep -- result + fidelity classification (Task 11)
+
+Sweep dir `20260831-095548`. **99/100 runs complete** (en14c2 failed -- see the
+side note below). Cond-1/2/3 produce artifacts only (no verify verdict); cond-4
+is the full pipeline. Raw cond-4 accept: **EN 16/20, FA 10/20**. Task 11
+classified all 40 cond-4 runs against the approved Task-10 ground-truth table
+(object + colour/material/pattern), EN proxy = the prompt, FA proxy = the
+stage-1 translation -- same method as the Task-8 dev-set pass, now with
+per-attribute fidelity, not just object identity. Outputs:
+`results/eval/final_ablation_sweep/20260831-095548/cond4_classification.csv` +
+a `cond4_classification` block in `summary.json`.
+
+| category | EN | FA |
+|---|---|---|
+| **genuine_accept** (accept; object correct; every GT attribute matched_correct) | **16** | **6** |
+| **coverage_gap_accept** (accept; object correct; no drift; but a GT attribute was silently dropped from the proxy and never checked) | 0 | 1 |
+| **spurious_accept** (accept; object mismatches GT, OR a triggered attribute's value contradicts GT) | 0 | **3** |
+| **correctly_rejected** (reject; `identity_status=unknown` -- proxy drifted out of vocabulary) | 0 | 7 |
+| **rejected_on_real_signal** (reject on identity/attribute fail with an accurate proxy -- a generation/geometry failure, not a translation artifact) | 4 | 3 |
+| total | 20 | 20 |
+
+**(a) The held-out EN accept rate is 16/20 (80%). This is the headline
+accept-rate number and it SUPERSEDES the earlier dev-set 12/12.** The 12/12
+came from prompts that are close paraphrases of the Week-3 dev set the verifier
+vocabulary and prompt style were tuned on; it reflects dev-set proximity, not
+generalisation. Running a genuinely held-out set *before* finalising any
+accept-rate claim is exactly the methodological check that surfaced this -- so
+16/20 (with the breakdown above), not 12/12, is the number that goes in the
+evaluation chapter.
+
+**(b) SECONDARY validation only -- not a criterion change.** The FA
+spurious/coverage-gap cases are further evidence for the translation-fidelity
+finding (Task 8): fa#4 "شمعدان آهنی مشکی" -> "a brass candle holder" (material
+**iron -> brass** drift, plus "black" dropped) -> accepted; fa#11 "قوری چینی
+سفید با طرح گل" -> "...porcelain **bowl**" (object **teapot -> bowl** drift) ->
+accepted; fa#15 "تخت‌خواب دونفره ... فلزی مشکی" -> "a two-seater **chair** with
+a **red** metal frame" (object **bed -> chair** + colour **black -> red** drift)
+-> accepted; fa#1 "ساعت دیواری گرد فلزی مشکی" -> "a round metal wall clock"
+("black" dropped -> never verified) -> accepted. In every case the pipeline
+is self-consistent with a translation that is already wrong, so nothing
+downstream can catch it. **This data is logged as secondary/confirmatory
+evidence and is explicitly NOT used to move Task 9's pre-committed adoption
+criterion, which stays locked to the original 12-item dev set.**
+
+**(c) Generation/geometry weakness, independent of the language pipeline.**
+Items **#2** ("square wooden wall clock with a geometric pattern") and **#13**
+("round marble table") are `rejected_on_real_signal` in **both** EN and FA, on
+**accurate** proxies (the FA translations for both were correct). Both fail the
+identity yes/no on the render. So for these object/attribute combinations the
+weak link is SD-Turbo -> TripoSR generation quality, not translation -- the
+verify loop is correctly rejecting a bad render.
+
+**(d) Side note -- en14c2 N/A + sparse-cond fixes marching cubes.** en14
+condition 2 (`a green three-seat fabric sofa`, `--use-refiner` only) fails
+deterministically in stage (4): TripoSR's skimage marching cubes raises
+`ValueError: Surface level must be within volume data range` on that generated
+image (degenerate/uniform density field). It is **excluded from condition-2's
+denominator** (cond-2 EN = 19/19 usable), not counted as a failure. en14
+conditions 1, 3, 4 all succeed -- notably 3 and 4 differ from 2 only by
+`--use-sparse-cond`, so **enabling Sparse Conditioning happens to avoid this
+marching-cubes edge case** for this input. Minor observation, not investigated
+further here.
+
+### CLIP Score / ImageReward -- computed + aggregated (Tasks 12-14)
+
+`scripts/eval/compute_metrics.py` (env `envs/eval_metrics`, read-only, NOT
+pipeline) scored all **99** completed held-out runs (en14c2 = N/A, no renders):
+CLIP Score = `2.5*max(0, cos)` with `openai/clip-vit-base-patch32` (ViT-B/32);
+ImageReward v1.0 (`THUDM/ImageReward`). Both are the **mean over the 6 TripoSR
+render views** the verify loop saw (not the SD-Turbo image). Two reference
+texts per run: `*_intent` (vs the approved short English prompt) and
+`*_selfconsistency`. Per-item file: `results/eval/metrics/20260901-105021/
+scores.csv`; aggregates by `scripts/eval/aggregate_metrics.py`.
+
+**Task-14 methodological fix -- EN self-consistency reference.** Task 12 set EN
+`*_selfconsistency = *_intent` for ALL conditions, but conditions 2-4 feed
+SD-Turbo the refiner's **enriched Stage-2 prompt** (`<run_dir>/prompt_refined.txt`),
+not the short intent text -- so the cond-1-vs-2-4 comparison was
+apples-to-oranges (phrasing distance confounded with pipeline quality). Fixed
+(`scripts/eval/rescore_en_selfconsistency.py`): EN cond 2/3/4
+`*_selfconsistency` recomputed against `prompt_refined.txt`; EN cond 1 (no
+refiner) and all FA rows unchanged; `*_intent` never touched. Corrected files
+alongside the originals: `scores_corrected.csv`, `aggregates_corrected.{csv,json}`,
+`rescore_log.json`. (ImageReward truncates text to 35 tokens -- applies to every
+enriched ref equally.)
+
+**Item 1 -- EN per-condition means, both reference trends** (n: cond1/3/4 = 20,
+cond2 = 19):
+
+| cond | clip_intent | clip_self (corrected) | imagereward_intent | imagereward_self (corrected) |
+|---|---|---|---|---|
+| 1 baseline            | 0.7364 ± 0.073 | 0.7364 (= intent) | -0.631 ± 1.043 | -0.631 (= intent) |
+| 2 +refiner            | 0.7176 ± 0.087 | 0.7454 ± 0.092 | -0.9201 ± 0.960 | -0.9703 ± 0.883 |
+| 3 +refiner+sparse     | 0.6758 ± 0.102 | 0.6972 ± 0.112 | -1.4776 ± 0.885 | -1.4568 ± 0.814 |
+| 4 +refiner+sparse+vfy | 0.6971 ± 0.084 | 0.7139 ± 0.097 | -1.4039 ± 0.863 | -1.3903 ± 0.777 |
+
+`clip_intent` measures match to the user's original short request;
+`clip_self` (corrected) measures match to the text actually given to the
+generator at each stage. Trends:
+- `clip_intent` 1->4: 0.7364, 0.7176, 0.6758, 0.6971 -- cond4 < cond1, trough at cond3.
+- `clip_self`   1->4: 0.7364, 0.7454, 0.6972, 0.7139 -- cond4 < cond1, trough at cond3.
+- `imagereward_intent` 1->4: -0.631, -0.9201, -1.4776, -1.4039 -- cond4 < cond1.
+- `imagereward_self`   1->4: -0.631, -0.9703, -1.4568, -1.3903 -- cond4 < cond1.
+
+**The self-consistency trend is NOT flat or increasing** -- under the
+like-for-like reference the decline from cond 1 to cond 4 persists, with the
+same shape (trough at cond 3, partial recovery at cond 4). Correcting the
+reference raises the enriched-condition levels only slightly (`clip` +0.017 to
++0.028; `imagereward` mixed, within ~0.05). So the Item-1 decline is **not
+primarily a prompt-phrasing artifact** -- it holds when the image is scored
+against exactly what was asked of the generator.
+
+**Items 2 and 3 (cond-4 breakdown by identity_classification; FA
+selfconsistency-minus-intent gap) are unchanged by this fix** -- they are
+within-cond-4 per-item comparisons and FA rows were never re-scored. Carried
+forward from Task 13 verbatim (`aggregates.json` / `aggregates_corrected.json`
+`part2_*` / `part3_*` are identical). Key figures retained: cond-4
+`spurious_accept` mean `clip_intent` 0.580 vs `genuine_accept` 0.726 (EN+FA);
+FA `clip` self-minus-intent gap largest for `spurious_accept` (+0.120) vs
+near-zero for `genuine_accept` (+0.012).
+
+### Condition-3 CLIP dip -- investigated and closed (Task 15/16)
+
+The cond-1 -> cond-3 decline in `clip_intent` / `imagereward_intent` (trough at
+cond 3, partial recovery at cond 4), which holds under both the intent and the
+corrected self-consistency reference (Task 14), was checked against the
+already-logged per-run geometry-health stats (`scripts/eval/geom_corr_task15.py`;
+outputs in `results/eval/metrics/20260901-105021/geom_corr_task15.{csv,json}`).
+Read-only, no pipeline change, threshold=0.1 and the Week-4 continuous
+frac-mask design stay frozen.
+
+1. **Mesh-size hypothesis (volume / vertex / face count) -- RULED OUT.**
+   Within-cond-3 Pearson r of `clip_intent` with volume / vertices / faces is
+   ~-0.10 to -0.13 (ImageReward ~-0.22 to -0.24) -- near zero. The single
+   largest geometry change (#13 "round marble table", volume x24.4, +104k
+   vertices) shows **~zero** CLIP change cond2->cond3 (+0.004); the largest CLIP
+   drop (#2 "square wooden wall clock ...", d=-0.144) has a negligible
+   *absolute* geometry change (volume 0.002 -> 0.042). Paired d_clip vs
+   magnitude-of-geometry-change: all |r| <= 0.26.
+
+2. **Foreground-signal hypothesis -- SUPPORTED.** Within cond 3,
+   `kept_token_fraction` (the sparse-cond mask's literal conditioning quantity
+   -- fraction of the 1025 DINO tokens the alpha>threshold rule keeps)
+   correlates **moderately-to-strongly** with `clip_intent` (r ~= +0.673) and
+   `imagereward_intent` (r ~= +0.545). Interpretation: sparse conditioning's
+   benefit degrades for generations where the object occupies a small fraction
+   of the frame -- the mask discards most tokens as "background" regardless of
+   whether discarding them harms reconstruction. This is a **genuine,
+   documented boundary condition of Patch #2**, not a general regression.
+
+3. **Overlap with cond-4 `rejected_on_real_signal` {2,10,13,15} -- weak /
+   partial.** Only **#2** shows both a large cond2->cond3 CLIP drop (rank 1/19)
+   and a hard reject. #13/#15's low cond-3 CLIP already existed at cond 2
+   (pre-existing generation weakness, unrelated to sparse-cond -- ~zero paired
+   drop). #10 shows neither. So sparse-cond is **not creating new failure cases
+   for 3 of the 4** hard items -- it just fails to rescue them; **#2 is the one
+   case with a genuine negative interaction.**
+
+**This closes the investigation.** No further geometry/CLIP correlation
+analysis is planned for this question. Candidate **future-work** item (NOT in
+the current 8-week scope; the Week-4 frac-mask threshold decision stays frozen):
+a minimum-kept-fraction floor for the sparse-cond mask.
 
 ## Time Management
 If I ask how progress is going, be honest about whether we're behind the current week's plan (per the "Proposed Method Chapter" file) or not, and if we are behind, suggest how to compress the remaining work.

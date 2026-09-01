@@ -212,6 +212,66 @@ def _revise_user_text(src, prev_prompt, feedback):
     )
 
 
+# --- Translation-fidelity self-check (Patch #3 refinement, Task 9) -----------
+# ONE extra greedy Qwen3-1.7B call after Stage-1 (1a): does the English
+# translation preserve the main object/concept of the raw Persian text?
+# Motivation: when (1a) mistranslates onto ANOTHER in-vocabulary object
+# ("مبل تک‌نفره" -> "a single bed"), nothing downstream can catch it -- identity
+# ground truth is derived from the same (wrong) translation. This is an
+# independent object-level check on that translation.
+#
+# NOT wired into run_baseline.py -- integration is deferred to the adoption
+# call (see experiments/translation_fidelity_litmus.py + CLAUDE.md).
+
+# Parse Yes/No exactly as verify.py's yn() does for COLORS/MATERIALS/PATTERNS.
+_YESNO_YES_RE = re.compile(r"^(sure|correct|it (is|does))\b")
+
+
+def _parse_yes_no(answer):
+    """True=yes, False=no, None=unparseable -- mirror of verify.py:yn()."""
+    a = (answer or "").strip().lower()
+    if a.startswith("yes") or _YESNO_YES_RE.match(a):
+        return True
+    if a.startswith("no") or "not " in a[:12] or a.startswith("n,"):
+        return False
+    if "yes" in a and "no" not in a:
+        return True
+    if "no" in a and "yes" not in a:
+        return False
+    return None
+
+
+_FIDELITY_SYSTEM = (
+    "You are a bilingual Persian-English translation checker. You are given an "
+    "original Persian phrase naming one physical object and its English "
+    "translation. Judge only whether the MAIN OBJECT / CONCEPT is preserved "
+    "(ignore missing adjectives). Start your answer with exactly 'Yes' or 'No'."
+)
+
+
+def _fidelity_user_text(raw_prompt, translation):
+    return (
+        f"Original (Persian): {raw_prompt}\n"
+        f"English translation: {translation}\n"
+        "Does this translation correctly preserve the main object/concept from "
+        "the original? Answer Yes or No only."
+    )
+
+
+def translation_fidelity_check(tok, model, raw_prompt, translation,
+                               max_new_tokens=32):
+    """One greedy Qwen3-1.7B call (same decoding as the rest of the refiner:
+    greedy, repetition_penalty=1.2, enable_thinking=False).
+
+    Returns a dict:
+      reliable   -- True (model says Yes) / False (No) / None (unparseable)
+      raw_answer -- the model's raw first-line output (its reasoning text, if any)
+    """
+    raw = _generate(tok, model, _FIDELITY_SYSTEM,
+                    _fidelity_user_text(raw_prompt, translation), max_new_tokens)
+    return {"reliable": _parse_yes_no(raw), "raw_answer": raw}
+
+
 def refine_one(tok, model, sys_enrich, sys_translate, raw_prompt, max_new_tokens,
                sys_revise=None, feedback=None, prev_prompt=None):
     """Returns (final_text, is_fallback, reason_or_None, candidate, translation).

@@ -121,3 +121,65 @@ academic thesis; would need revisiting for any commercial use.
 Automatic path to prefer if the CDN ever becomes reachable here:
 `NLLB_MODEL_ID="facebook/nllb-200-distilled-600M"` and let `transformers`
 cache it under `~/.cache/huggingface/hub/`.
+
+## `openai/clip-vit-base-patch32`  (CLIP Score, Task 12 -- eval only, NOT in the pipeline)
+
+**Location:** `third_party/clip-vit-base-patch32/`
+
+**Used by:** `scripts/eval/compute_metrics.py` only (env `envs/eval_metrics`).
+Read-only metric computation over existing sweep artifacts -- not imported by
+`run_baseline.py` or anything in the default pipeline.
+
+**Status:** manual browser download -- the automatic path hit the same known
+WSL2 large-file TLS failure (`ReadTimeout ... us.aws.cdn.hf.co`) on the ~605 MB
+weight file, exactly like the Qwen3 / LLaVA / NLLB downloads.
+
+**On a fresh checkout, repopulate `third_party/clip-vit-base-patch32/`:**
+
+1. Open https://huggingface.co/openai/clip-vit-base-patch32/tree/main
+2. Download (browser UI, not `git clone` / `hf` / `huggingface_hub`):
+   - `config.json`
+   - `model.safetensors`   (~605 MB)   -- or `pytorch_model.bin`
+   - `preprocessor_config.json`
+   - `tokenizer_config.json`
+   - `vocab.json`
+   - `merges.txt`
+   - `special_tokens_map.json`
+   - `tokenizer.json`   (optional)
+3. Stage via `/mnt/d/`: `cp -r /mnt/d/Downloads/clip-vit-base-patch32 third_party/`
+4. Verify: `envs/eval_metrics/bin/python scripts/eval/compute_metrics.py`
+   (resolves `third_party/clip-vit-base-patch32` by default; `CLIP_MODEL_DIR`
+   env var overrides).
+
+## `THUDM/ImageReward` v1.0  (ImageReward metric, Task 12 -- eval only, NOT in the pipeline)
+
+**Location:** `third_party/ImageReward/`
+
+**Used by:** `scripts/eval/compute_metrics.py` only (env `envs/eval_metrics`).
+
+**Status:** manual browser download -- the `ImageReward.pt` weight file is
+~1.79 GB, well over the manual-download threshold, same TLS-failure pattern.
+
+**On a fresh checkout, repopulate `third_party/ImageReward/`:**
+
+1. Open https://huggingface.co/THUDM/ImageReward/tree/main
+2. Download (browser UI): `ImageReward.pt` (~1.79 GB) and `med_config.json`.
+3. Stage via `/mnt/d/`: `cp -r /mnt/d/Downloads/ImageReward third_party/`
+4. The BLIP text tower also needs the `bert-base-uncased` **tokenizer** files
+   (`vocab.txt` etc., ~250 KB total -- small, usually downloads fine). If that
+   also fails, grab them from
+   https://huggingface.co/bert-base-uncased/tree/main into
+   `~/.cache/huggingface/` or point `TRANSFORMERS_OFFLINE` at a local copy.
+5. Verify: `envs/eval_metrics/bin/python scripts/eval/compute_metrics.py`
+   (`IMAGEREWARD_DIR` env var overrides `third_party/ImageReward`).
+
+**env `envs/eval_metrics` recreate:** `virtualenv envs/eval_metrics &&
+envs/eval_metrics/bin/pip install "setuptools<81" wheel "torch==2.13.0"
+torchvision "transformers==4.30.2" "tokenizers<0.14" "huggingface_hub==0.16.4"
+"accelerate==0.20.3" timm==0.6.13 clip-anytorch ftfy fairscale &&
+envs/eval_metrics/bin/pip install --no-build-isolation image-reward`.
+Then patch `ImageReward/__init__.py` to guard `from .ReFL import *` in a
+try/except (its training path drags in incompatible datasets/diffusers).
+`transformers==4.30.2` is pinned because ImageReward's vendored BLIP imports
+`apply_chunking_to_forward` / `find_pruneable_heads_and_indices` from
+`transformers.modeling_utils`, both removed in modern transformers.
