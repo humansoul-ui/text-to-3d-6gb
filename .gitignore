@@ -51,3 +51,12 @@ mlruns/
 # submodule -- reproduced via patches/README.md instead, see MODELS.md too)
 third_party/TripoSR/
 third_party/Hunyuan3D-2/
+
+# Manually-placed model-weight directories (not git clones): repopulated on a
+# fresh checkout per MODELS.md. Their large weight files already match the globs
+# above; these entries keep the whole directory (configs, tokenizers) out of
+# `git status` too.
+third_party/ImageReward/
+third_party/Qwen3-1.7B/
+third_party/clip-vit-base-patch32/
+third_party/nllb-200-distilled-600M/

@@ -183,3 +183,50 @@ try/except (its training path drags in incompatible datasets/diffusers).
 `transformers==4.30.2` is pinned because ImageReward's vendored BLIP imports
 `apply_chunking_to_forward` / `find_pruneable_heads_and_indices` from
 `transformers.modeling_utils`, both removed in modern transformers.
+
+## `tencent/Hunyuan3D-2mini`  (Image-to-3D alt backbone -- `--backbone hunyuan3d`; week-7 geometry reference only, shape-only)
+
+**Code (vendored repo):** `third_party/Hunyuan3D-2/` -- git clone of
+`https://github.com/Tencent-Hunyuan/Hunyuan3D-2.git`, pinned at commit
+**`f8db630`** ("Update LICENSE"). Gitignored like `third_party/TripoSR/`
+(it is its own git clone; local edits, if any, go to `patches/` -- there are
+none for Hunyuan today). `hy3dgen` is installed editable into `envs/hunyuan3d`.
+
+**Weights:** **automatic Hugging Face download** into the shared HF cache
+(`~/.cache/huggingface/hub/models--tencent--Hunyuan3D-2mini/`) -- **not** a
+manual browser transfer. `pipeline/i23d/generate.py` (`run_hunyuan3d`) and
+`scripts/test_hunyuan3d_generate.py` call
+`Hunyuan3DDiTFlowMatchingPipeline.from_pretrained("tencent/Hunyuan3D-2mini",
+subfolder="hunyuan3d-dit-v2-mini")`, and `huggingface_hub` fetched it
+successfully. This is the one model in this project that did **not** hit the
+WSL2 large-file TLS failure the four models above document -- the two ~3.6 GB
+DiT files came down via the automatic path without intervention. No manual
+step is needed on a fresh checkout; first use re-downloads it to the cache.
+(Recorded here because Task 18 found MODELS.md had no Hunyuan entry at all.)
+
+- **HF snapshot:** `f90a0f7df7d5e6f71109cf333f6a95a0ae3194a6`
+  (`refs/main` at download time).
+- **Sub-model used:** `hunyuan3d-dit-v2-mini` only -- the standard
+  (non-turbo, non-fast) shape DiT + ShapeVAE + DINOv2-giant image conditioner,
+  `FlowMatchEulerDiscreteScheduler`. **Shape-only: no paint/texture/delight
+  model is downloaded or used** (`hunyuan3d-paint-*` etc. absent; the repo's
+  `hy3dgen/texgen/` source ships with the clone but `custom_rasterizer` is not
+  built and no texture weights exist). Hunyuan meshes are therefore untextured
+  geometry -- the reason Task 19's neutral-material mesh renderer exists.
+- **Files** (`snapshots/f90a0f7.../hunyuan3d-dit-v2-mini/`):
+
+  | file | bytes | approx |
+  |---|---|---|
+  | `config.yaml` | 1,628 | 1.6 KB |
+  | `model.fp16.safetensors` | 3,819,958,234 | 3.56 GiB |
+  | `model.fp16.ckpt` | 3,820,332,336 | 3.56 GiB |
+
+  (`.safetensors` and `.ckpt` are the same weights in two formats; blob store
+  holds both, ~7.1 GiB total.)
+
+**On a fresh checkout:** nothing to place by hand. Ensure `third_party/Hunyuan3D-2/`
+is checked out at `f8db630`
+(`git -C third_party/Hunyuan3D-2 clone ... && git checkout f8db630`), then run
+any hunyuan3d path once -- `transformers`/`huggingface_hub` will repopulate the
+cache. Determinism: always pass `generator=torch.Generator(device="cuda").
+manual_seed(42)` (see CLAUDE.md "Evaluation Management").

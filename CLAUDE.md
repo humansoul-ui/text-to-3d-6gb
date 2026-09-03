@@ -1076,6 +1076,111 @@ analysis is planned for this question. Candidate **future-work** item (NOT in
 the current 8-week scope; the Week-4 frac-mask threshold decision stays frozen):
 a minimum-kept-fraction floor for the sparse-cond mask.
 
+## Week 7 -- Hunyuan3D-2mini external benchmark (image->3D geometry reference)
+
+Hunyuan3D-2mini is **NOT integrated** into the pipeline. Week 7 benchmarks it as
+an external image->3D quality reference over the 20 English held-out items
+(`final_ablation_sweep.EN_PROMPTS`, EN condition-3 runs of sweep
+`20260831-095548`). Full write-up + all tables:
+`results/eval/week7_hunyuan_benchmark_summary.md` (gitignored; regenerate via
+the commands there). MODELS.md has the `tencent/Hunyuan3D-2mini` weights entry.
+
+### New scripts (Week 7)
+
+- **`pipeline/render/render_mesh_views.py`** -- standalone **software** mesh
+  renderer (pure numpy z-buffer, flat neutral-grey Lambertian + head-light,
+  white bg, no OpenGL/EGL/nvdiffrast/pyrender/pymeshlab; `trimesh` for LOADING
+  only). `--mesh <.obj|.glb> --output-dir --n-views 6 --resolution 256`.
+  Exists because Hunyuan outputs an untextured `.glb` and no triplane, so
+  stage-5 `render_views.py` (TripoSR NeRF, triplane-only) cannot render it.
+  Cameras are `tsr.utils.get_spherical_cameras` reused verbatim (elevation 0,
+  distance 1.9, fovy 40, azimuth 0/60/.../300) and asserted against its own
+  rays (< 1e-4) at load; a mismatch is a hard stop.
+  **Axis conventions (both empirically validated on items 1/3/18 vs the NeRF
+  renders, Task 19/20):**
+  - `.obj` (TripoSR): `verts[:, [2,1,0]]`. TripoSR's `MarchingCubeHelper`
+    (`tsr/models/isosurface.py`) already stores `v_pos[..., [2,1,0]]` relative
+    to the density grid (= the NeRF world frame the cameras orbit); applying
+    `[2,1,0]` again is its own inverse and puts the mesh back in that frame.
+    Without it the wall clock renders edge-on where the NeRF shows it face-on.
+  - `.glb` (Hunyuan): `verts[:, [2,0,1]]`. Hunyuan `.glb` is standard glTF --
+    +Y up, object front toward +Z (the conditioning-image view). The NeRF
+    world frame is front +X, up +Z. `[2,0,1]` (a cyclic permutation, det +1,
+    no mirror) maps `(x,y,z)->(z,x,y)` = front +Z->+X, up +Y->+Z. An earlier
+    up-axis-only `Rx(+90deg)` left a **constant -90deg azimuth offset**
+    (wall-clock dial at az 270 not az 0); `[2,0,1]` removes it exactly.
+  - Normalisation: translate to bbox centre, scale so **max half-extent =
+    0.5**. Frozen -- NOT bounding-sphere / footprint, NOT special-cased for
+    tall objects. Consequence (documented, not a bug): Hunyuan meshes are
+    pre-fit with the *longest axis* at +/-1.0 while TripoSR meshes are pre-fit
+    to a +/-0.5 *footprint*, so tall/thin Hunyuan objects render smaller in
+    frame -- this is the `frame_coverage` gap, handled as a diagnostic/confound
+    downstream, never corrected.
+- **`scripts/eval/hunyuan_benchmark.py`** (env `envs/hunyuan3d`) -- generates
+  the 20 Hunyuan `mesh.glb` from `results/baseline/<run_id>/image_masked.png`
+  (the shared RGBA rembg mask; Hunyuan's own `BackgroundRemover` is never
+  constructed -- its pipeline does not auto-run one, only `ImageProcessorV2`
+  recenter/resize). **Stock defaults, unchanged:** `num_inference_steps=50`,
+  `guidance_scale=5.0`, `octree_resolution=384`, `num_chunks=8000`, fp16,
+  seed 42, one sample/item. Resumable per item via `runs.tsv` (append after
+  each item; re-run skips `ok`); per-item `log.txt`; `torch.cuda.empty_cache()`
+  between items. Cost: **~40.6 min/item** (2402-2582 s: 50 steps + ~7134-chunk
+  volume decode), **VRAM 5166 MiB torch-reserved** (identical on all 20) --
+  vs TripoSR **~68 s / ~3331 MiB** for stages 4+5. 20/20 completed, 0 failures.
+  `GpuSampler` must name its stop event `_stop_evt` -- `_stop` shadows
+  `threading.Thread._stop()` and makes `.join()` raise (bug hit + fixed once).
+- **`scripts/eval/hunyuan_sweep_postprocess.py`** (env `envs/triposr`) --
+  renders all 20 Hunyuan `.glb` + all 20 TripoSR EN-cond-3 `.obj` with
+  `render_mesh_views.py` into `results/week7_hunyuan_sweep/renders_{hunyuan,
+  triposr}/item<NN>/view_<XX>.png`; writes `diagnostics.tsv` (per item/backbone
+  frame_coverage + per-view, bbox extents, max half-extent, verts/faces,
+  watertight, euler, component count) and 20 side-by-side comparison sheets.
+  Re-runnable. `diagnostics.tsv` values are **diagnostics only** -- never a
+  weight/filter/correction.
+- **`scripts/eval/score_neutral_renders.py`** (env `envs/eval_metrics`) --
+  CLIP + ImageReward over the neutral renders. **Reuses**
+  `scripts/eval/compute_metrics.py`'s `load_clip` / `load_imagereward` /
+  `clip_scores` / `imagereward_mean` (same `clip-vit-base-patch32`,
+  `CLIP = 2.5*max(0,cos)`, ImageReward v1.0, mean over 6 views) -- that script
+  is **not modified**. `ref_object` is derived by a subprocess under
+  `envs/mllm/bin/python` calling the real `verify.parse_object()` (verify.py
+  can't import under `envs/eval_metrics` -- old transformers); if it returns
+  None for any item the script STOPS rather than hand-writing a string.
+  Output: `results/eval/neutral_scores/<ts>/{scores.csv,summary.csv,meta.json}`.
+
+### Frozen scoring decisions (Task 22, fixed before any number was seen)
+
+Recorded verbatim in each run's `meta.json`. Do not revise post-hoc.
+- **F1.** Primary metric = **CLIP**. ImageReward is computed but **SECONDARY**.
+- **F2.** Two independent text refs per item: `ref_full` =
+  `EN_PROMPTS[item-1]` verbatim; `ref_object` = `"a <obj>"`/`"an <obj>"` with
+  `obj` from `verify.parse_object()`. Rationale: the neutral render has no
+  colour/material, so `ref_full` penalises both backbones on invisible
+  attributes; `ref_object` isolates shape.
+- **F3.** Headline = **all 20 items, no exclusions**. Secondary = the
+  **17-item subset excluding {2, 13, 14}** (the Task-21 degeneracy flags:
+  clock-hands-only / solid cube / hollow box). That list is fixed -- never
+  added to or removed from.
+- **F4.** `frame_coverage` is measured and reported, **never** a correction,
+  weight, or filter.
+- **F5.** Aggregation = **mean over the 6 views** (Week-6 convention). No
+  montage scoring.
+
+### Result (headline numbers -- interpretation is the architecture chat's call)
+
+CLIP, Hunyuan - TripoSR paired over items, all 20: `clip_full` +0.099
+(18/20 favour Hunyuan), `clip_object` +0.082 (19/20). 17-subset: `clip_full`
++0.105, `clip_object` +0.087 (16/17 each). ImageReward (secondary) same
+direction, larger spread. **Confound check** (frame_coverage vs clip_object):
+pooled Pearson r = -0.425 / Spearman -0.448 (n=40); mean coverage is *lower*
+for Hunyuan (0.276 vs 0.346), and lower coverage associates with *higher*
+clip_object, so the pooled linear estimate attributes **at most ~20% of the
+clip_object gap to framing, and the confound's direction favours Hunyuan; the
+gap survives it.** Not corrected. **Metric-validity note:** item 13's
+degenerate near-cubic block had the **highest** frame coverage (0.898) and the
+**lowest** Hunyuan `clip_object` (0.571, rank 35/40); items 2 and 14 also sit
+in the bottom 4. CLIP was not fooled by frame-fill.
+
 ## Time Management
 If I ask how progress is going, be honest about whether we're behind the current week's plan (per the "Proposed Method Chapter" file) or not, and if we are behind, suggest how to compress the remaining work.
 
