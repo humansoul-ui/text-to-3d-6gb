@@ -23,12 +23,24 @@ Corroborating evidence only.
 Model loads once (~3.4GB, envs/refiner). ~1-3s per case.
 """
 
+import csv
+import datetime as _dt
+import json
 import os
+import subprocess
 import sys
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "pipeline", "prompt_refiner"))
+import refine  # noqa: E402
 from refine import load_model, translation_fidelity_check  # noqa: E402
+
+# Decoding in translation_fidelity_check is greedy (do_sample=False, no
+# temperature/top_p/top_k) -> deterministic; this seed is belt-and-suspenders
+# for reproducibility and is recorded in meta.json. NOT a change to the litmus
+# logic, prompt, or the pre-committed adoption criterion.
+SEED = 42
+OUT_ROOT = os.path.join(PROJECT_ROOT, "results", "eval", "task9_translation_selfcheck")
 
 # (id, raw Persian, Stage-1 translation as produced, known label)
 DEV = [
@@ -64,12 +76,92 @@ def flag(reliable):
             None: "unparseable"}[reliable]
 
 
+CRITERION = ("ADOPT iff  all 5 reliable cases -> flagged reliable "
+             "(0 false positives)  AND  >= 5 of 7 unreliable cases -> "
+             "flagged unreliable.")
+
+
+def _git_commit():
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=PROJECT_ROOT, text=True).strip()
+    except Exception:
+        return None
+
+
+def _persist(records, rel_ok, n_rel, unrel_ok, n_unrel, adopt):
+    ts = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_dir = os.path.join(OUT_ROOT, ts)
+    os.makedirs(out_dir, exist_ok=True)
+
+    csv_path = os.path.join(out_dir, "per_case.csv")
+    with open(csv_path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=[
+            "case_id", "persian", "stage1_translation", "is_correct_reference",
+            "model_verdict", "detected", "model_raw_answer"])
+        w.writeheader()
+        for rec in records:
+            w.writerow(rec)
+
+    meta = {
+        "task": "Task 9 -- Stage-1 translation-fidelity self-check litmus (PRIMARY, 12-item Week-3 dev set)",
+        "generated": _dt.datetime.now().isoformat(timespec="seconds"),
+        "seed": SEED,
+        "decoding": "greedy (do_sample=False, num_beams=1, repetition_penalty=1.2, "
+                    "no temperature/top_p/top_k) -- deterministic; seed is belt-and-suspenders",
+        "model_path": refine.MODEL_ID,
+        "criterion_verbatim": CRITERION,
+        "commit": _git_commit(),
+        "counts": {
+            "reliable_flagged_reliable": f"{rel_ok}/{n_rel}",
+            "unreliable_flagged_unreliable": f"{unrel_ok}/{n_unrel}",
+        },
+        "criterion_met": bool(adopt),
+        "decision": "ADOPT" if adopt else "DO NOT ADOPT",
+        "note": "The reject decision was pre-committed; any result in this region "
+                "fails the criterion. Not re-run to chase a prior figure; single run.",
+    }
+    with open(os.path.join(out_dir, "meta.json"), "w", encoding="utf-8") as fh:
+        json.dump(meta, fh, ensure_ascii=False, indent=2)
+
+    fp = ("all 5 reliable flagged reliable" if rel_ok == n_rel
+          else f"only {rel_ok}/{n_rel} reliable flagged reliable")
+    with open(os.path.join(out_dir, "results.md"), "w", encoding="utf-8") as fh:
+        fh.write(
+            f"# Task 9 -- translation-fidelity self-check litmus (re-run, seed {SEED})\n\n"
+            f"PRIMARY test: the 12-item Week-3 Persian dev set with the stored\n"
+            f"Stage-1 translations. Model: `{refine.MODEL_ID}`. Commit "
+            f"`{meta['commit']}`.\n\n"
+            f"Pre-committed criterion (unchanged): {CRITERION}\n\n"
+            f"## Counts\n\n"
+            f"| check | result | required |\n|---|---|---|\n"
+            f"| reliable cases flagged reliable (no false positives) | "
+            f"**{rel_ok}/{n_rel}** | {n_rel}/{n_rel} |\n"
+            f"| unreliable cases flagged unreliable (detected) | "
+            f"**{unrel_ok}/{n_unrel}** | >= 5/{n_unrel} |\n\n"
+            f"## Decision\n\n"
+            f"Criterion met: **{'YES' if adopt else 'NO'}** -> "
+            f"**{'ADOPT' if adopt else 'DO NOT ADOPT'}** "
+            f"the translation-fidelity self-check.\n\n"
+            f"({fp}; {unrel_ok}/{n_unrel} of the incorrect translations detected.)\n\n"
+            f"Per-case data: `per_case.csv`. Run once, seed {SEED}; decoding is "
+            f"greedy/deterministic. The reject decision was pre-committed and any "
+            f"result in this region fails it.\n")
+
+    print(f"\n[persisted] {out_dir}/{{per_case.csv,meta.json,results.md}}")
+
+
 def main():
     import torch
+    from transformers import set_seed
+    set_seed(SEED)
+    torch.manual_seed(SEED)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"device: {device}")
+    print(f"device: {device}   seed: {SEED}")
     tok, model = load_model(device)
     print("model loaded.\n")
+
+    records = []   # persistence only -- does not feed the adoption decision
 
     # ---------- PRIMARY: 12-item dev set ----------
     print("=" * 78)
@@ -80,6 +172,17 @@ def main():
         r = translation_fidelity_check(tok, model, raw, tr)
         f = flag(r["reliable"])
         rows.append((cid, label, f, r["raw_answer"]))
+        records.append({
+            "case_id": cid,
+            "persian": raw,
+            "stage1_translation": tr,
+            "is_correct_reference": (label == "reliable"),
+            "model_verdict": ("Yes" if r["reliable"] is True
+                              else "No" if r["reliable"] is False
+                              else "unparseable"),
+            "model_raw_answer": r["raw_answer"],
+            "detected": (r["reliable"] is False),   # flagged as NOT preserving the object
+        })
         print(f"{cid}  label={label:10}  ->  {f:17}  raw={r['raw_answer']!r}")
 
     reliable_ids = {c for c, l, f, a in rows if l == "reliable"}
@@ -105,6 +208,9 @@ def main():
           f"(need >= 5/{n_unrel})")
     adopt = (rel_ok == n_rel) and (unrel_ok >= 5)
     print(f"\nPRE-COMMITTED ADOPTION RULE  ->  {'ADOPT' if adopt else 'DO NOT ADOPT'}")
+
+    # ---------- persist the PRIMARY result (artefact for the write-up) ----------
+    _persist(records, rel_ok, n_rel, unrel_ok, n_unrel, adopt)
 
     # ---------- SECONDARY: held-out corroboration ----------
     print("\n" + "=" * 78)

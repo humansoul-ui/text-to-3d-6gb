@@ -999,8 +999,8 @@ alongside the originals: `scores_corrected.csv`, `aggregates_corrected.{csv,json
 `rescore_log.json`. (ImageReward truncates text to 35 tokens -- applies to every
 enriched ref equally.)
 
-**Item 1 -- EN per-condition means, both reference trends** (n: cond1/3/4 = 20,
-cond2 = 19):
+**EN group -- per-condition means (held-out 20-item set), both reference
+trends** (n: cond1/3/4 = 20, cond2 = 19):
 
 | cond | clip_intent | clip_self (corrected) | imagereward_intent | imagereward_self (corrected) |
 |---|---|---|---|---|
@@ -1178,8 +1178,9 @@ clip_object, so the pooled linear estimate attributes **at most ~20% of the
 clip_object gap to framing, and the confound's direction favours Hunyuan; the
 gap survives it.** Not corrected. **Metric-validity note:** item 13's
 degenerate near-cubic block had the **highest** frame coverage (0.898) and the
-**lowest** Hunyuan `clip_object` (0.571, rank 35/40); items 2 and 14 also sit
-in the bottom 4. CLIP was not fooled by frame-fill.
+**lowest** Hunyuan `clip_object` (0.571 -- the lowest of the 20 Hunyuan
+`clip_object` values, 6th-lowest of all 40 (item, backbone) rows); items 2 and
+14 also sit in the bottom 4. CLIP was not fooled by frame-fill.
 
 ## Time Management
 If I ask how progress is going, be honest about whether we're behind the current week's plan (per the "Proposed Method Chapter" file) or not, and if we are behind, suggest how to compress the remaining work.
