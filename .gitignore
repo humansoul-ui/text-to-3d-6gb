@@ -60,3 +60,5 @@ third_party/ImageReward/
 third_party/Qwen3-1.7B/
 third_party/clip-vit-base-patch32/
 third_party/nllb-200-distilled-600M/
+third_party/llava-onevision-qwen2-0.5b-ov-hf/
+third_party/Qwen2-VL-2B-Instruct/
