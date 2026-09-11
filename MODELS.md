@@ -39,6 +39,14 @@ letting `transformers` download and cache it under
 `~/.cache/huggingface/hub/`) is simpler and should be preferred going forward
 -- this manual-file setup is a workaround, not the target end state.
 
+**Revision / integrity (Task 31, `results/eval/reproducibility_manifest/`):**
+this was a manual browser download, so no HF commit/snapshot hash was ever
+captured -- sha256 of the weight file is the exact-identity substitute.
+
+| file | bytes | sha256 |
+|---|---|---|
+| `model.safetensors` | 1,787,445,680 | `07b3362c3412de79baf2379e44e5b0b2a8f4b965ebebd11d7b5b3eb4450fe96e` |
+
 ## `Qwen/Qwen3-1.7B`  (Prompt Refiner backbone, Patch #3)
 
 **Location:** `third_party/Qwen3-1.7B/`
@@ -79,6 +87,16 @@ quantisation.
 Automatic path to prefer if the CDN ever becomes reachable here:
 `REFINER_MODEL_ID="Qwen/Qwen3-1.7B"` and let `transformers` cache it under
 `~/.cache/huggingface/hub/`.
+
+**Revision / integrity (Task 31, `results/eval/reproducibility_manifest/`):**
+manual browser download, no HF commit/snapshot hash captured at the time
+(this file already noted "SHA256 of both safetensors shards verified against
+the HF LFS oids" but never recorded the hash values themselves -- here they are):
+
+| file | bytes | sha256 |
+|---|---|---|
+| `model-00001-of-00002.safetensors` | 3,441,185,608 | `169ad53ec313c3a34b06c0809216e4fc072cce444a5d4ff2b59690d064130ed5` |
+| `model-00002-of-00002.safetensors` | 622,329,984 | `912becff8d60672aa8628ef08c05898d9adf17c2ad4ae3caf99b065622fdeff9` |
 
 ## `facebook/nllb-200-distilled-600M`  (isolated fa->en litmus only -- NOT in the pipeline)
 
@@ -122,6 +140,13 @@ Automatic path to prefer if the CDN ever becomes reachable here:
 `NLLB_MODEL_ID="facebook/nllb-200-distilled-600M"` and let `transformers`
 cache it under `~/.cache/huggingface/hub/`.
 
+**Revision / integrity (Task 31, `results/eval/reproducibility_manifest/`):**
+manual browser download, no HF commit/snapshot hash captured.
+
+| file | bytes | sha256 |
+|---|---|---|
+| `pytorch_model.bin` | 2,460,457,927 | `c266c2cfd19758b6d09c1fc31ecdf1e485509035f6b51dfe84f1ada83eefcc42` |
+
 ## `openai/clip-vit-base-patch32`  (CLIP Score, Task 12 -- eval only, NOT in the pipeline)
 
 **Location:** `third_party/clip-vit-base-patch32/`
@@ -151,6 +176,15 @@ weight file, exactly like the Qwen3 / LLaVA / NLLB downloads.
    (resolves `third_party/clip-vit-base-patch32` by default; `CLIP_MODEL_DIR`
    env var overrides).
 
+**Revision / integrity (Task 31, `results/eval/reproducibility_manifest/`):**
+manual browser download, no HF commit/snapshot hash captured. The file
+actually placed on disk is `pytorch_model.bin` (the "or" alternative this
+section already mentions), not `model.safetensors`.
+
+| file | bytes | sha256 |
+|---|---|---|
+| `pytorch_model.bin` | 605,247,071 | `a63082132ba4f97a80bea76823f544493bffa8082296d62d71581a4feff1576f` |
+
 ## `THUDM/ImageReward` v1.0  (ImageReward metric, Task 12 -- eval only, NOT in the pipeline)
 
 **Location:** `third_party/ImageReward/`
@@ -172,6 +206,13 @@ weight file, exactly like the Qwen3 / LLaVA / NLLB downloads.
    `~/.cache/huggingface/` or point `TRANSFORMERS_OFFLINE` at a local copy.
 5. Verify: `envs/eval_metrics/bin/python scripts/eval/compute_metrics.py`
    (`IMAGEREWARD_DIR` env var overrides `third_party/ImageReward`).
+
+**Revision / integrity (Task 31, `results/eval/reproducibility_manifest/`):**
+manual browser download, no HF commit/snapshot hash captured.
+
+| file | bytes | sha256 |
+|---|---|---|
+| `ImageReward.pt` | 1,786,880,927 | `d71dc8d4912bc633c06ab8ef1ef6a81e8199d4369f14b47b29baf1d19de561f6` |
 
 **env `envs/eval_metrics` recreate:** `virtualenv envs/eval_metrics &&
 envs/eval_metrics/bin/pip install "setuptools<81" wheel "torch==2.13.0"
@@ -224,9 +265,82 @@ step is needed on a fresh checkout; first use re-downloads it to the cache.
   (`.safetensors` and `.ckpt` are the same weights in two formats; blob store
   holds both, ~7.1 GiB total.)
 
+  **sha256 (Task 31, `results/eval/reproducibility_manifest/`):**
+
+  | file | sha256 |
+  |---|---|
+  | `model.fp16.safetensors` | `3cc66f3bea33e4062b7dbc875ffe1d70c4888914aec3e91b60f94e9bd01b522b` |
+  | `model.fp16.ckpt` | `81831b8d8098d9122d9160887771abeed63268f120989a5a9eca49a261988e0d` |
+
 **On a fresh checkout:** nothing to place by hand. Ensure `third_party/Hunyuan3D-2/`
 is checked out at `f8db630`
 (`git -C third_party/Hunyuan3D-2 clone ... && git checkout f8db630`), then run
 any hunyuan3d path once -- `transformers`/`huggingface_hub` will repopulate the
 cache. Determinism: always pass `generator=torch.Generator(device="cuda").
 manual_seed(42)` (see CLAUDE.md "Evaluation Management").
+
+## `stabilityai/TripoSR`  (Image-to-3D default backbone, code + weights)
+
+**Task 31 finding: this model had NO entry in this file at all before now**
+(only Hunyuan3D-2mini did), despite being the *default* backbone for every
+baseline/patched run in the whole project.
+
+**Code (vendored repo):** `third_party/TripoSR/` -- git clone of
+`https://github.com/VAST-AI-Research/TripoSR.git`, currently checked out at
+commit **`107cefdc244c39106fa830359024f6a2f1c78871`**. Gitignored (its own
+git clone); local edits go to `patches/` (`triposr_sparse_cond.patch`,
+`triposr_skimage_marching_cubes.patch` -- see `patches/README.md`).
+
+**Weights:** **automatic Hugging Face download** into the shared HF cache
+(`~/.cache/huggingface/hub/models--stabilityai--TripoSR/`) -- not a manual
+transfer. `pipeline/i23d/generate.py` (`run_triposr`) calls
+`TSR.from_pretrained("stabilityai/TripoSR", config_name="config.yaml",
+weight_name="model.ckpt")`.
+
+- **HF snapshot:** `5b521936b01fbe1890f6f9baed0254ab6351c04a`.
+- **Files** (`snapshots/5b521936.../`):
+
+  | file | bytes | sha256 |
+  |---|---|---|
+  | `config.yaml` | (small, config only) | not hashed (not the weight file) |
+  | `model.ckpt` | 1,724,671,338 | `429e2c6b22a0923967459de24d67f05962b235f79cde6b032aa7ed2ffcd970ee` |
+
+**On a fresh checkout:** nothing to place by hand. Ensure `third_party/TripoSR/`
+is checked out at `107cefdc2`, then run any triposr path once --
+`huggingface_hub` will repopulate the cache. TripoSR is feed-forward and
+deterministic without a seed (see CLAUDE.md "Evaluation Management").
+
+## `stabilityai/sd-turbo`  (Text-to-Image, pipeline stage 2)
+
+**Task 31 finding: this model also had NO entry in this file at all before
+now.** It is the single tightest VRAM stage in the whole pipeline
+(~5.8GB/6.1GB, see CLAUDE.md "Measured VRAM") and every run depends on it,
+yet it was undocumented here.
+
+**Weights:** **automatic Hugging Face download** into the shared HF cache
+(`~/.cache/huggingface/hub/models--stabilityai--sd-turbo/`). Loaded by
+`pipeline/t2i/generate.py` (env `envs/sdturbo`) in fp32 (the week-1
+fp16-black-image-bug stabilisation -- see CLAUDE.md "Measured VRAM" note).
+
+- **HF snapshot:** `b261bac6fd2cf515557d5d0707481eafa0485ec2`.
+- **Files** (`snapshots/b261bac6.../`, fp16-format weight files loaded then
+  cast to fp32 at runtime -- the on-disk format is independent of the
+  runtime dtype):
+
+  | file | bytes | sha256 |
+  |---|---|---|
+  | `unet/diffusion_pytorch_model.fp16.safetensors` | 1,720,167,972 | `40ec400881e27d1376c7c95c5bd495f407b33756e80eb6365e301c33a07af6e5` |
+  | `vae/diffusion_pytorch_model.fp16.safetensors` | 167,335,342 | `3e4c08995484ee61270175e9e7a072b66a6e4eeb5f0c266667fe1f45b90daf9a` |
+  | `text_encoder/model.fp16.safetensors` | 680,821,524 | `bc1827c465450322616f06dea41596eac7d493f4e95904dcb51f0fc745c4e13f` |
+
+**On a fresh checkout:** nothing to place by hand. First `--use-refiner`-off
+or `--use-refiner`-on baseline run will repopulate the cache.
+
+## Reproducibility manifest (Task 31)
+
+`scripts/eval/reproducibility_manifest.py` (read-only, no GPU, no pipeline
+change) regenerates every revision/sha256 value in this file, plus: git
+commit for both vendored code repos, python version + `pip freeze` + torch/
+CUDA version for every `envs/<name>/`, and the system driver/CUDA version.
+Output: `results/eval/reproducibility_manifest/<ts>/{manifest.json,
+envs/*.pip_freeze.txt}` (gitignored; regenerate on demand, do not hand-edit).
