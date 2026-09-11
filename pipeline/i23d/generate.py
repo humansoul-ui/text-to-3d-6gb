@@ -117,9 +117,10 @@ def run_triposr(args):
     # triposr_sparse_cond.patch pass-through in TSR.forward).
     enc_mask = None
     if getattr(args, "use_sparse_cond", False):
-        enc_mask = _build_sparse_cond_mask(a[:, :, 3], device=device)
+        threshold = getattr(args, "sparse_cond_threshold", 0.1)
+        enc_mask = _build_sparse_cond_mask(a[:, :, 3], threshold=threshold, device=device)
         kept, total = int(enc_mask.sum().item()), enc_mask.shape[1]
-        print(f"[SPARSE-COND] on: threshold=0.1  kept {kept}/{total} image tokens "
+        print(f"[SPARSE-COND] on: threshold={threshold}  kept {kept}/{total} image tokens "
               f"(CLS + {kept - 1} fg patches), dropped {total - kept}")
 
     with torch.no_grad():
@@ -174,6 +175,11 @@ def main():
                     help="Sparse Conditioning (Patch #2, triposr only): mask rembg "
                          "background patch tokens out of the decoder cross-attention. "
                          "Default OFF = week-2 baseline, unchanged.")
+    ap.add_argument("--sparse-cond-threshold", type=float, default=0.1,
+                    help="Foreground-fraction keep threshold, passed straight through "
+                         "to _build_sparse_cond_mask's existing `threshold` parameter "
+                         "(that function is not modified). Default 0.1 matches the "
+                         "frozen Week-4 value. Ignored unless --use-sparse-cond is set.")
     args = ap.parse_args()
 
     if args.use_sparse_cond and args.backbone != "triposr":

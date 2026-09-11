@@ -288,7 +288,8 @@ def run_verify_loop(args, run_dir, log):
         i23d_args = ["--input", masked_png, "--output-dir", itd,
                      "--backbone", "triposr", "--seed", str(args.seed)]
         if args.use_sparse_cond:
-            i23d_args.append("--use-sparse-cond")
+            i23d_args += ["--use-sparse-cond",
+                         "--sparse-cond-threshold", str(args.sparse_cond_threshold)]
         summary[f"i23d_i{k}"] = run_stage(
             f"i23d (4) iter{k}", "triposr", "pipeline/i23d/generate.py",
             i23d_args, log,
@@ -404,6 +405,14 @@ def main():
                          "rembg background patch tokens out of the TripoSR decoder "
                          "cross-attention. triposr backbone only. Default OFF = "
                          "week-2 baseline behaviour, unchanged.")
+    ap.add_argument("--sparse-cond-threshold", type=float, default=0.1,
+                    help="Foreground-fraction keep threshold for --use-sparse-cond "
+                         "(Task 32 threshold sweep). Passed through to "
+                         "_build_sparse_cond_mask's existing `threshold` parameter "
+                         "unchanged -- the function itself is not modified. Default "
+                         "0.1 matches the frozen Week-4 value, so omitting this flag "
+                         "is byte-for-byte the existing behaviour. Ignored unless "
+                         "--use-sparse-cond is also set.")
     ap.add_argument("--use-verify-loop", action="store_true",
                     help="Enable the stage (6) MLLM verifier reject/regenerate "
                          "loop (max %d iters). Requires --use-refiner; triposr "
@@ -438,6 +447,7 @@ def main():
         f"backbone: {args.backbone}\nseed   : {args.seed}\n"
         f"use_refiner: {args.use_refiner}\n"
         f"use_sparse_cond: {args.use_sparse_cond}\n"
+        f"sparse_cond_threshold: {args.sparse_cond_threshold}\n"
         f"use_verify_loop: {args.use_verify_loop}\n"
         f"started: {_dt.datetime.now().isoformat(timespec='seconds')}\n"
     )
@@ -485,7 +495,8 @@ def main():
     i23d_args = ["--input", masked_png, "--output-dir", run_dir,
                  "--backbone", args.backbone, "--seed", str(args.seed)]
     if args.use_sparse_cond:
-        i23d_args.append("--use-sparse-cond")
+        i23d_args += ["--use-sparse-cond",
+                     "--sparse-cond-threshold", str(args.sparse_cond_threshold)]
     summary["i23d"] = run_stage(
         "i23d (4) image-to-3d", args.backbone, "pipeline/i23d/generate.py",
         i23d_args, log,
