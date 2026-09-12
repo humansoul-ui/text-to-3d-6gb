@@ -240,6 +240,8 @@ def run_verify_loop(args, run_dir, log):
                   "--translation-output", translation_txt]
         if k > 0:
             r_args += ["--feedback", prev_reason, "--prev-prompt", prev_refined]
+        if args.force_translation:
+            r_args += ["--force-translation"]
         summary[f"refiner_i{k}"] = run_stage(
             f"refiner (1) iter{k}", "refiner",
             "pipeline/prompt_refiner/refine.py", r_args, log,
@@ -418,6 +420,14 @@ def main():
                          "loop (max %d iters). Requires --use-refiner; triposr "
                          "only. Default OFF = week-2 baseline behaviour, "
                          "unchanged." % MAX_VERIFY_ITERS)
+    ap.add_argument("--force-translation", action="store_true",
+                    help="Task 35 (G3 language control): pass --force-translation "
+                         "through to the refiner so stage-1a runs even for a "
+                         "Latin-script non-English input that needs_translation() "
+                         "(Persian-script detection only) would not flag. Does "
+                         "NOT change needs_translation() itself -- omitting this "
+                         "flag leaves every existing EN/FA run byte-for-byte "
+                         "unaffected. Only meaningful with --use-refiner.")
     args = ap.parse_args()
 
     if args.use_sparse_cond and args.backbone != "triposr":

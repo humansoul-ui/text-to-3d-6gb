@@ -273,7 +273,8 @@ def translation_fidelity_check(tok, model, raw_prompt, translation,
 
 
 def refine_one(tok, model, sys_enrich, sys_translate, raw_prompt, max_new_tokens,
-               sys_revise=None, feedback=None, prev_prompt=None):
+               sys_revise=None, feedback=None, prev_prompt=None,
+               force_translation=False):
     """Returns (final_text, is_fallback, reason_or_None, candidate, translation).
 
     translation is the fa->en intermediate (None if the prompt was already
@@ -287,11 +288,19 @@ def refine_one(tok, model, sys_enrich, sys_translate, raw_prompt, max_new_tokens
     prev_prompt to fix the inspector's `feedback`. On fallback, final_text is
     PREV_PROMPT verbatim (the last usable refined sentence), not the raw prompt,
     so a junk revision can never regress the loop below iteration 0.
+
+    force_translation (Task 35, --force-translation): run the stage-1a
+    translation pass even when needs_translation() (Persian-script only)
+    returns False. needs_translation() itself is NOT touched -- it is part of
+    the system that produced every existing EN/FA result. This lets a
+    Latin-script, non-Persian, non-English input (e.g. French, Task 35's G3
+    control) get the same translate-then-enrich treatment Persian gets,
+    without changing what "needs_translation" means for any existing input.
     """
     translation = None
     src = raw_prompt
 
-    if needs_translation(raw_prompt):
+    if needs_translation(raw_prompt) or force_translation:
         en = _generate(tok, model, sys_translate, raw_prompt, TRANSLATE_MAX_NEW_TOKENS)
         translation = en
         t_reason = _translation_fallback_reason(en)
@@ -342,6 +351,17 @@ def main():
                          "matching. NOT written when the input is already "
                          "English (the caller then keeps the original text as "
                          "the proxy).")
+    ap.add_argument("--force-translation", action="store_true",
+                    help="Task 35 (G3 language control): run the stage-1a "
+                         "translation pass even though needs_translation() "
+                         "(Persian-script detection only) returns False for "
+                         "this input. Does NOT change needs_translation() or "
+                         "its behaviour for any other input -- Persian/English "
+                         "runs are byte-for-byte unaffected when this flag is "
+                         "absent. Intended for a Latin-script non-English "
+                         "control language (e.g. French) where uniform "
+                         "treatment across all items matters more than "
+                         "per-item script sniffing.")
     args = ap.parse_args()
 
     single = bool(args.prompt is not None and args.output)
@@ -379,6 +399,7 @@ def main():
             tok, model, sys_enrich, sys_translate, args.prompt, args.max_new_tokens,
             sys_revise=sys_revise,
             feedback=args.feedback, prev_prompt=args.prev_prompt,
+            force_translation=args.force_translation,
         )
         os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
         with open(args.output, "w", encoding="utf-8") as f:
