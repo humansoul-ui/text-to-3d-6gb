@@ -190,7 +190,8 @@ def main():
 
 
 def _build_html_form(answer_key_rows):
-    items_json = json.dumps([{"item": r["item"], "object": r["object"], "prompt": r["prompt"]}
+    items_json = json.dumps([{"item": r["item"], "object": r["object"], "prompt": r["prompt"],
+                              "filename": f"item_{r['item']:02d}.png"}
                              for r in answer_key_rows])
     return """<!doctype html>
 <html><head><meta charset="utf-8"><title>3D Generation Evaluation</title>
@@ -206,10 +207,9 @@ button{padding:0.6em 1.2em;font-size:1em;}
 </style></head>
 <body>
 <h1>3D Generation Evaluation</h1>
-<p>See <code>instructions.md</code> before starting. Load each
-<code>sheets/item_NN.png</code> file using the button in that item's box below
-(these are separate image files next to this HTML page -- browsers can't list
-a folder automatically, so you pick each file once).</p>
+<p>See <code>instructions.md</code> before starting. Each item's image sheet
+loads automatically from the <code>sheets/</code> folder next to this HTML
+page -- keep this file and that folder together.</p>
 <div id="raterRow">
   <label>Rater ID: <input type="text" id="raterId" placeholder="e.g. R1"></label>
 </div>
@@ -224,8 +224,8 @@ ITEMS.forEach(function(it){
   div.innerHTML = `
     <h3>Item ${it.item}</h3>
     <p><b>Description:</b> ${it.prompt}</p>
-    <input type="file" accept="image/*" onchange="loadImg(event, ${it.item})">
-    <div><img id="img_${it.item}" style="display:none"></div>
+    <div><img src="sheets/${it.filename}" alt="item ${it.item} comparison sheet"
+             onerror="this.insertAdjacentHTML('afterend','&lt;p style=color:red&gt;Could not load sheets/${it.filename} -- keep this HTML file in the same folder as sheets/&lt;/p&gt;')"></div>
     <div class="row">Which image better matches this description?
       <label><input type="radio" name="q1_${it.item}" value="Left"> Left</label>
       <label><input type="radio" name="q1_${it.item}" value="Right"> Right</label>
@@ -243,13 +243,6 @@ ITEMS.forEach(function(it){
   `;
   container.appendChild(div);
 });
-function loadImg(evt, item){
-  const f = evt.target.files[0];
-  if (!f) return;
-  const img = document.getElementById('img_'+item);
-  img.src = URL.createObjectURL(f);
-  img.style.display = 'block';
-}
 function val(name){
   const el = document.querySelector(`input[name="${name}"]:checked`);
   return el ? el.value : '';
@@ -321,10 +314,10 @@ might be.
 Either:
 - fill in `response_form_template.csv` by hand (one row per item, already
   numbered 1-20), or
-- open `response_form.html` in a browser, load each item's image file when
-  prompted, answer the three questions, then click "Save responses as CSV"
-  at the end (it writes one CSV file with everything, no server, no data
-  leaves your machine).
+- open `response_form.html` in a browser (keep it in the same folder as
+  `sheets/` -- images load automatically), answer the three questions per
+  item, then click "Save responses as CSV" at the end (it writes one CSV
+  file with everything, no server, no data leaves your machine).
 
 Please put your name/initials in the `rater_id` field (or the "Rater ID" box
 in the HTML form) so multiple raters' responses can be told apart -- it does
