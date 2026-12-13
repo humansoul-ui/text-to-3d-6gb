@@ -1,0 +1,100 @@
+run_id,group,condition,prompt,clip_intent,clip_selfconsistency,imagereward_intent,imagereward_selfconsistency,identity_classification,final_verdict
+20260831-095548-triposr-a-round-black-metal-wall-clock,EN,1,a round black metal wall clock,0.7986,0.7986,0.6207,0.6207,n/a,n/a
+20260831-095728-triposr-a-round-black-metal-wall-clock,EN,2,a round black metal wall clock,0.7915,0.8193,0.1902,-0.0324,n/a,n/a
+20260831-095936-triposr-a-round-black-metal-wall-clock,EN,3,a round black metal wall clock,0.7452,0.7614,0.5081,0.109,n/a,n/a
+20260831-100144-triposr-a-round-black-metal-wall-clock,EN,4,a round black metal wall clock,0.7452,0.7614,0.5081,0.109,genuine_accept,accept
+20260831-100450-triposr-a-square-wooden-wall-clock-with-a-geomet,EN,1,a square wooden wall clock with a geometric pattern,0.5958,0.5958,-2.2836,-2.2836,n/a,n/a
+20260831-100615-triposr-a-square-wooden-wall-clock-with-a-geomet,EN,2,a square wooden wall clock with a geometric pattern,0.6278,0.6334,-2.207,-2.1243,n/a,n/a
+20260831-100822-triposr-a-square-wooden-wall-clock-with-a-geomet,EN,3,a square wooden wall clock with a geometric pattern,0.4842,0.4671,-2.2773,-2.2791,n/a,n/a
+20260831-101020-triposr-a-square-wooden-wall-clock-with-a-geomet,EN,4,a square wooden wall clock with a geometric pattern,0.5049,0.4803,-2.2811,-2.283,rejected_on_real_signal,reject
+20260831-101623-triposr-a-tall-glass-candle-holder,EN,1,a tall glass candle holder,0.6778,0.6778,-1.801,-1.801,n/a,n/a
+20260831-101809-triposr-a-tall-glass-candle-holder,EN,2,a tall glass candle holder,0.598,0.6595,-1.7417,-1.7577,n/a,n/a
+20260831-102005-triposr-a-tall-glass-candle-holder,EN,3,a tall glass candle holder,0.627,0.701,-1.773,-1.7953,n/a,n/a
+20260831-102157-triposr-a-tall-glass-candle-holder,EN,4,a tall glass candle holder,0.627,0.701,-1.773,-1.7953,genuine_accept,accept
+20260831-102446-triposr-a-black-iron-candle-holder,EN,1,a black iron candle holder,0.5782,0.5782,-1.6897,-1.6897,n/a,n/a
+20260831-102607-triposr-a-black-iron-candle-holder,EN,2,a black iron candle holder,0.8056,0.8526,-0.4902,-0.5864,n/a,n/a
+20260831-102757-triposr-a-black-iron-candle-holder,EN,3,a black iron candle holder,0.7643,0.7986,-0.7701,-0.8405,n/a,n/a
+20260831-103016-triposr-a-black-iron-candle-holder,EN,4,a black iron candle holder,0.7643,0.7986,-0.7701,-0.8405,genuine_accept,accept
+20260831-103259-triposr-a-tall-green-ceramic-vase,EN,1,a tall green ceramic vase,0.8009,0.8009,-0.6323,-0.6323,n/a,n/a
+20260831-103418-triposr-a-tall-green-ceramic-vase,EN,2,a tall green ceramic vase,0.8225,0.865,0.0759,-0.4466,n/a,n/a
+20260831-103631-triposr-a-tall-green-ceramic-vase,EN,3,a tall green ceramic vase,0.7135,0.727,-2.0359,-2.0582,n/a,n/a
+20260831-103821-triposr-a-tall-green-ceramic-vase,EN,4,a tall green ceramic vase,0.7135,0.727,-2.0359,-2.0582,genuine_accept,accept
+20260831-104140-triposr-a-white-vase-with-a-striped-pattern,EN,1,a white vase with a striped pattern,0.7006,0.7006,-0.9375,-0.9375,n/a,n/a
+20260831-171249-triposr-a-white-vase-with-a-striped-pattern,EN,2,a white vase with a striped pattern,0.713,0.7418,-1.1467,-1.7624,n/a,n/a
+20260831-171514-triposr-a-white-vase-with-a-striped-pattern,EN,3,a white vase with a striped pattern,0.7129,0.7075,-2.097,-2.2425,n/a,n/a
+20260831-171728-triposr-a-white-vase-with-a-striped-pattern,EN,4,a white vase with a striped pattern,0.7129,0.7075,-2.097,-2.2425,genuine_accept,accept
+20260831-172051-triposr-a-red-leather-lounge-chair,EN,1,a red leather lounge chair,0.7992,0.7992,0.2121,0.2121,n/a,n/a
+20260831-172231-triposr-a-red-leather-lounge-chair,EN,2,a red leather lounge chair,0.7734,0.7982,-0.1377,-0.6279,n/a,n/a
+20260831-172455-triposr-a-red-leather-lounge-chair,EN,3,a red leather lounge chair,0.7859,0.8052,-0.4748,-0.7397,n/a,n/a
+20260831-172657-triposr-a-red-leather-lounge-chair,EN,4,a red leather lounge chair,0.7859,0.8052,-0.4748,-0.7397,genuine_accept,accept
+20260831-173018-triposr-a-folding-wooden-chair,EN,1,a folding wooden chair,0.8231,0.8231,0.3641,0.3641,n/a,n/a
+20260831-173144-triposr-a-folding-wooden-chair,EN,2,a folding wooden chair,0.7927,0.8133,-0.721,-0.5923,n/a,n/a
+20260831-173357-triposr-a-folding-wooden-chair,EN,3,a folding wooden chair,0.8043,0.8186,-1.3928,-1.2456,n/a,n/a
+20260831-173600-triposr-a-folding-wooden-chair,EN,4,a folding wooden chair,0.8043,0.8186,-1.3928,-1.2456,genuine_accept,accept
+20260831-173910-triposr-a-yellow-plastic-tape-measure,EN,1,a yellow plastic tape measure,0.7262,0.7262,-0.8159,-0.8159,n/a,n/a
+20260831-174108-triposr-a-yellow-plastic-tape-measure,EN,2,a yellow plastic tape measure,0.6836,0.6761,-1.0689,-1.2539,n/a,n/a
+20260831-174327-triposr-a-yellow-plastic-tape-measure,EN,3,a yellow plastic tape measure,0.6604,0.6563,-1.9803,-1.9837,n/a,n/a
+20260831-174531-triposr-a-yellow-plastic-tape-measure,EN,4,a yellow plastic tape measure,0.7252,0.7041,-1.5985,-1.3935,genuine_accept,accept
+20260831-175203-triposr-a-plain-green-alarm-clock,EN,1,a plain green alarm clock,0.8016,0.8016,1.2313,1.2313,n/a,n/a
+20260831-175334-triposr-a-plain-green-alarm-clock,EN,2,a plain green alarm clock,0.7744,0.7586,0.1602,0.13,n/a,n/a
+20260831-175611-triposr-a-plain-green-alarm-clock,EN,3,a plain green alarm clock,0.7778,0.7755,0.2228,0.2287,n/a,n/a
+20260831-203104-triposr-a-plain-green-alarm-clock,EN,4,a plain green alarm clock,0.7944,0.7831,0.302,0.1971,rejected_on_real_signal,reject
+20260831-203647-triposr-a-white-porcelain-teapot-with-a-floral-p,EN,1,a white porcelain teapot with a floral pattern,0.7682,0.7682,1.1405,1.1405,n/a,n/a
+20260831-203807-triposr-a-white-porcelain-teapot-with-a-floral-p,EN,2,a white porcelain teapot with a floral pattern,0.7723,0.8121,1.1541,0.781,n/a,n/a
+20260831-203951-triposr-a-white-porcelain-teapot-with-a-floral-p,EN,3,a white porcelain teapot with a floral pattern,0.7533,0.7922,-0.2136,-0.405,n/a,n/a
+20260831-204141-triposr-a-white-porcelain-teapot-with-a-floral-p,EN,4,a white porcelain teapot with a floral pattern,0.7533,0.7922,-0.2136,-0.405,genuine_accept,accept
+20260831-204521-triposr-a-bronze-horse-figurine,EN,1,a bronze horse figurine,0.8344,0.8344,0.1652,0.1652,n/a,n/a
+20260831-204637-triposr-a-bronze-horse-figurine,EN,2,a bronze horse figurine,0.7932,0.865,0.0042,0.5615,n/a,n/a
+20260831-204817-triposr-a-bronze-horse-figurine,EN,3,a bronze horse figurine,0.7714,0.8549,-0.5932,-0.3033,n/a,n/a
+20260831-205002-triposr-a-bronze-horse-figurine,EN,4,a bronze horse figurine,0.7714,0.8549,-0.5932,-0.3033,genuine_accept,accept
+20260831-205230-triposr-a-round-marble-table,EN,1,a round marble table,0.6387,0.6387,-0.9834,-0.9834,n/a,n/a
+20260831-205341-triposr-a-round-marble-table,EN,2,a round marble table,0.5152,0.5321,-2.275,-2.2812,n/a,n/a
+20260831-205541-triposr-a-round-marble-table,EN,3,a round marble table,0.5193,0.5394,-2.2761,-2.2725,n/a,n/a
+20260831-205732-triposr-a-round-marble-table,EN,4,a round marble table,0.5382,0.5754,-2.2773,-2.26,rejected_on_real_signal,reject
+20260831-210228-triposr-a-green-three-seat-fabric-sofa,EN,1,a green three-seat fabric sofa,0.7327,0.7327,-0.3487,-0.3487,n/a,n/a
+20260831-210459-triposr-a-green-three-seat-fabric-sofa,EN,3,a green three-seat fabric sofa,0.4455,0.4909,-2.2729,-2.2794,n/a,n/a
+20260831-210641-triposr-a-green-three-seat-fabric-sofa,EN,4,a green three-seat fabric sofa,0.7345,0.7046,-1.4006,-1.5363,genuine_accept,accept
+20260831-211206-triposr-a-double-bed-with-a-black-metal-frame,EN,1,a double bed with a black metal frame,0.6786,0.6786,-1.8262,-1.8262,n/a,n/a
+20260831-211331-triposr-a-double-bed-with-a-black-metal-frame,EN,2,a double bed with a black metal frame,0.5905,0.6042,-2.1391,-2.0414,n/a,n/a
+20260831-211510-triposr-a-double-bed-with-a-black-metal-frame,EN,3,a double bed with a black metal frame,0.5624,0.5251,-2.2325,-2.2222,n/a,n/a
+20260831-211658-triposr-a-double-bed-with-a-black-metal-frame,EN,4,a double bed with a black metal frame,0.5624,0.5251,-2.2325,-2.2222,rejected_on_real_signal,reject
+20260831-212150-triposr-a-blue-ceramic-plate-with-a-geometric-pa,EN,1,a blue ceramic plate with a geometric pattern,0.6834,0.6834,-0.8554,-0.8554,n/a,n/a
+20260831-212255-triposr-a-blue-ceramic-plate-with-a-geometric-pa,EN,2,a blue ceramic plate with a geometric pattern,0.7042,0.7629,-0.852,-0.8161,n/a,n/a
+20260831-212422-triposr-a-blue-ceramic-plate-with-a-geometric-pa,EN,3,a blue ceramic plate with a geometric pattern,0.6848,0.742,-1.8532,-1.6642,n/a,n/a
+20260831-212542-triposr-a-blue-ceramic-plate-with-a-geometric-pa,EN,4,a blue ceramic plate with a geometric pattern,0.6848,0.742,-1.8532,-1.6642,genuine_accept,accept
+20260831-212813-triposr-a-plain-wooden-salad-bowl,EN,1,a plain wooden salad bowl,0.746,0.746,-1.5217,-1.5217,n/a,n/a
+20260831-212919-triposr-a-plain-wooden-salad-bowl,EN,2,a plain wooden salad bowl,0.7249,0.789,-1.6697,-1.7074,n/a,n/a
+20260831-213045-triposr-a-plain-wooden-salad-bowl,EN,3,a plain wooden salad bowl,0.721,0.7849,-1.8533,-1.7967,n/a,n/a
+20260831-213218-triposr-a-plain-wooden-salad-bowl,EN,4,a plain wooden salad bowl,0.7374,0.8013,-1.7077,-1.7764,genuine_accept,accept
+20260831-213712-triposr-a-red-pipe-wrench,EN,1,a red pipe wrench,0.802,0.802,0.39,0.39,n/a,n/a
+20260831-213814-triposr-a-red-pipe-wrench,EN,2,a red pipe wrench,0.7292,0.733,-1.3972,-1.4502,n/a,n/a
+20260831-213941-triposr-a-red-pipe-wrench,EN,3,a red pipe wrench,0.6233,0.6238,-2.1613,-2.0639,n/a,n/a
+20260831-214118-triposr-a-red-pipe-wrench,EN,4,a red pipe wrench,0.6233,0.6238,-2.1613,-2.0639,genuine_accept,accept
+20260831-214330-triposr-a-phillips-screwdriver-with-a-blue-handl,EN,1,a Phillips screwdriver with a blue handle,0.7538,0.7538,-2.1433,-2.1433,n/a,n/a
+20260831-214430-triposr-a-phillips-screwdriver-with-a-blue-handl,EN,2,a Phillips screwdriver with a blue handle,0.6193,0.6579,-2.1821,-1.5138,n/a,n/a
+20260831-214608-triposr-a-phillips-screwdriver-with-a-blue-handl,EN,3,a Phillips screwdriver with a blue handle,0.647,0.6829,-2.2518,-1.6252,n/a,n/a
+20260831-214737-triposr-a-phillips-screwdriver-with-a-blue-handl,EN,4,a Phillips screwdriver with a blue handle,0.647,0.6829,-2.2518,-1.6252,genuine_accept,accept
+20260831-214940-triposr-a-striped-ceramic-mug,EN,1,a striped ceramic mug,0.7889,0.7889,-0.9061,-0.9061,n/a,n/a
+20260831-215038-triposr-a-striped-ceramic-mug,EN,2,a striped ceramic mug,0.8035,0.7877,-1.039,-0.9147,n/a,n/a
+20260831-215208-triposr-a-striped-ceramic-mug,EN,3,a striped ceramic mug,0.7118,0.6897,-1.7734,-1.6574,n/a,n/a
+20260831-215333-triposr-a-striped-ceramic-mug,EN,4,a striped ceramic mug,0.7118,0.6897,-1.7734,-1.6574,genuine_accept,accept
+20260831-215552-triposr-prompt,FA,4,یک ساعت دیواری گرد فلزی مشکی,0.7134,0.7537,-0.0001,0.2522,coverage_gap_accept,accept
+20260831-215805-triposr-prompt,FA,4,یک ساعت دیواری مربعی چوبی با طرح هندسی,0.4166,0.4252,-2.2794,-2.2781,rejected_on_real_signal,reject
+20260831-220330-triposr-prompt,FA,4,یک شمعدان بلند شیشه‌ای,0.6086,0.6086,-1.9911,-1.9911,genuine_accept,accept
+20260831-220545-triposr-prompt,FA,4,یک شمعدان آهنی مشکی,0.7098,0.7397,-1.7706,-0.4706,spurious_accept,accept
+20260901-013151-triposr-prompt,FA,4,یک گلدان بلند سرامیکی سبز,0.7927,0.8042,-0.8239,-0.7643,genuine_accept,accept
+20260901-013448-triposr-prompt,FA,4,یک گلدان سفید با طرح راه‌راه,0.6799,0.7424,-1.9062,-1.4775,correctly_rejected,reject
+20260901-013911-triposr-prompt,FA,4,یک صندلی راحتی چرمی قرمز,0.8222,0.8424,-0.6876,-0.5135,genuine_accept,accept
+20260901-014244-triposr-prompt,FA,4,یک صندلی تاشوی چوبی,0.7855,0.7851,-1.9435,0.0329,genuine_accept,accept
+20260901-014531-triposr-prompt,FA,4,یک متر نواری پلاستیکی زرد,0.4953,0.7286,-2.2705,-1.2495,correctly_rejected,reject
+20260901-015023-triposr-prompt,FA,4,یک ساعت زنگ‌دار سبز ساده,0.7745,0.8172,-1.0826,-0.0027,correctly_rejected,reject
+20260901-015455-triposr-prompt,FA,4,یک قوری چینی سفید با طرح گل,0.5229,0.6135,-2.2684,-2.2409,spurious_accept,accept
+20260901-015809-triposr-prompt,FA,4,یک مجسمه‌ی کوچک اسب برنزی,0.7058,0.7116,-1.1973,-0.9891,genuine_accept,accept
+20260901-020105-triposr-prompt,FA,4,یک میز مرمری گرد,0.5382,0.5382,-2.2773,-2.2773,rejected_on_real_signal,reject
+20260901-020626-triposr-prompt,FA,4,یک مبل سه‌نفره پارچه‌ای سبز,0.6354,0.6702,-1.7638,-1.8158,correctly_rejected,reject
+20260901-021054-triposr-prompt,FA,4,یک تخت‌خواب دونفره با قاب فلزی مشکی,0.5074,0.7468,-2.2655,-0.799,spurious_accept,accept
+20260901-021400-triposr-prompt,FA,4,یک بشقاب سرامیکی آبی با طرح هندسی,0.5549,0.5408,-2.2822,-2.2818,correctly_rejected,reject
+20260901-021835-triposr-prompt,FA,4,یک کاسه‌ی سالاد چوبی ساده,0.6623,0.6558,-2.2742,-2.1844,correctly_rejected,reject
+20260901-022330-triposr-prompt,FA,4,یک آچار لوله‌گیر قرمز,0.5509,0.5993,-2.279,-2.0144,rejected_on_real_signal,reject
+20260901-022856-triposr-prompt,FA,4,یک پیچ‌گوشتی چهارسو با دسته‌ی آبی,0.7108,0.7458,-2.2788,-2.2452,genuine_accept,accept
+20260901-023422-triposr-prompt,FA,4,یک ماگ سرامیکی راه‌راه,0.5382,0.4486,-2.2829,-2.2806,correctly_rejected,reject

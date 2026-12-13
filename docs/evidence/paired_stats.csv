@@ -1,0 +1,18 @@
+kind,primary_or_secondary,comparison,metric,subset,n_pairs,mean_treatment,mean_baseline,mean_diff,sd_diff,cohens_d_paired,n_improve,n_worsen,n_tie,wilcoxon_W,wilcoxon_Wplus,wilcoxon_Wminus,wilcoxon_p_exact,wilcoxon_p_normal,signtest_p_exact,signtest_pos_neg,boot_ci_lo,boot_ci_hi,boot_resamples,boot_seed,r,r_boot_ci_lo,r_boot_ci_hi,sig_0.05_wilcoxon_exact,sig_0.05_signtest,dropped_items
+paired_diff,primary,B1 Hunyuan-minus-TripoSR,clip_full,all20,20,0.671002,0.572165,0.098837,0.075168,1.3149,18,2,0,6.0,204.0,6.0,2.7e-05,0.000236,0.000402,18/2,0.066754,0.131142,10000,42,,,,True,True,
+paired_diff,primary,B1 Hunyuan-minus-TripoSR,clip_full,subset17_excl_2_13_14,17,0.699326,0.594,0.105326,0.075013,1.4041,16,1,0,2.0,151.0,2.0,4.6e-05,0.00046,0.000275,16/1,0.071563,0.139228,10000,42,,,,True,True,
+paired_diff,primary,B1 Hunyuan-minus-TripoSR,clip_object,all20,20,0.720842,0.63834,0.082503,0.050473,1.6346,19,1,0,1.0,209.0,1.0,4e-06,0.000112,4e-05,19/1,0.061054,0.104388,10000,42,,,,True,True,
+paired_diff,primary,B1 Hunyuan-minus-TripoSR,clip_object,subset17_excl_2_13_14,17,0.741415,0.654271,0.087144,0.052874,1.6481,16,1,0,1.0,152.0,1.0,3.1e-05,0.000385,0.000275,16/1,0.062654,0.110605,10000,42,,,,True,True,
+paired_diff,secondary,B1 Hunyuan-minus-TripoSR,imagereward_full,all20,20,-1.893473,-2.078576,0.185103,0.540804,0.3423,13,7,0,59.0,151.0,59.0,0.089695,0.089388,0.263176,13/7,-0.01847,0.443852,10000,42,,,,False,False,
+paired_diff,secondary,B1 Hunyuan-minus-TripoSR,imagereward_full,subset17_excl_2_13_14,17,-1.829012,-2.045495,0.216483,0.583314,0.3711,12,5,0,41.0,112.0,41.0,0.098373,0.097553,0.143463,12/5,-0.023876,0.517115,10000,42,,,,False,False,
+paired_diff,secondary,B1 Hunyuan-minus-TripoSR,imagereward_object,all20,20,-0.95283,-1.881144,0.928314,0.842763,1.1015,17,3,0,8.0,202.0,8.0,4.8e-05,0.000315,0.002577,17/3,0.572722,1.287758,10000,42,,,,True,True,
+paired_diff,secondary,B1 Hunyuan-minus-TripoSR,imagereward_object,subset17_excl_2_13_14,17,-0.740916,-1.812985,1.072069,0.831559,1.2892,16,1,0,3.0,150.0,3.0,7.6e-05,0.000549,0.000275,16/1,0.699815,1.452168,10000,42,,,,True,True,
+paired_diff,primary,B2 cond2-minus-cond1,clip_intent,EN_pairwise_complete_n19,19,0.717621,0.736632,-0.019011,0.076833,-0.2474,7,12,0,50.0,50.0,140.0,0.072834,0.073329,0.359283,7/12,-0.050569,0.01709,10000,42,,,,False,False,item14
+paired_diff,primary,B2 cond3-minus-cond1,clip_intent,EN_pairwise_complete_n20,20,0.675765,0.736435,-0.06067,0.090747,-0.6686,3,17,0,22.0,22.0,188.0,0.001017,0.00207,0.002577,3/17,-0.099926,-0.020789,10000,42,,,,True,True,none
+paired_diff,primary,B2 cond4-minus-cond1,clip_intent,EN_pairwise_complete_n20,20,0.697085,0.736435,-0.03935,0.073589,-0.5347,4,16,0,31.0,31.0,179.0,0.004221,0.00607,0.011818,4/16,-0.068841,-0.006424,10000,42,,,,True,True,none
+correlation,confound-check,confound: frame_coverage_mean vs clip_object,pearson_r,triposr,20,,,,,,,,,,,,,,,,,,10000,42,-0.231504,-0.646382,0.321742,,,
+correlation,confound-check,confound: frame_coverage_mean vs clip_object,spearman_r,triposr,20,,,,,,,,,,,,,,,,,,10000,42,-0.16391,-0.609837,0.365781,,,
+correlation,confound-check,confound: frame_coverage_mean vs clip_object,pearson_r,hunyuan,20,,,,,,,,,,,,,,,,,,10000,42,-0.450899,-0.775693,0.312303,,,
+correlation,confound-check,confound: frame_coverage_mean vs clip_object,spearman_r,hunyuan,20,,,,,,,,,,,,,,,,,,10000,42,-0.150376,-0.633612,0.390126,,,
+correlation,confound-check,confound: frame_coverage_mean vs clip_object,pearson_r,pooled_n40,40,,,,,,,,,,,,,,,,,,10000,42,-0.425019,-0.614115,-0.189895,,,
+correlation,confound-check,confound: frame_coverage_mean vs clip_object,spearman_r,pooled_n40,40,,,,,,,,,,,,,,,,,,10000,42,-0.44803,-0.668611,-0.174181,,,

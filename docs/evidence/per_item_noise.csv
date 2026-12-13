@@ -1,0 +1,21 @@
+item,prompt,mean_clip_intent,per_item_sd,sd_rank_ascending,inspector_rejected,hunyuan_minus_triposr_clip_object_gap
+1,a round black metal wall clock,0.755264,0.047834,12,False,0.096262
+2,a square wooden wall clock with a geometric pattern,0.482331,0.094995,19,True,0.078983
+3,a tall glass candle holder,0.631364,0.034575,7,False,0.031546
+4,a black iron candle holder,0.742519,0.023862,5,False,0.068395
+5,a tall green ceramic vase,0.783166,0.044567,11,False,0.165034
+6,a white vase with a striped pattern,0.680013,0.056035,16,False,0.161032
+7,a red leather lounge chair,0.781184,0.008432,1,False,-0.01576
+8,a folding wooden chair,0.812093,0.015952,2,False,0.042386
+9,a yellow plastic tape measure,0.638481,0.05931,17,True,0.127068
+10,a plain green alarm clock,0.780858,0.018458,3,True,0.052309
+11,a white porcelain teapot with a floral pattern,0.769247,0.019665,4,False,0.123961
+12,a bronze horse figurine,0.73332,0.038866,9,False,0.03934
+13,a round marble table,0.56748,0.062538,18,True,0.029753
+14,a green three-seat fabric sofa,0.564707,0.144819,20,True,0.05987
+15,a double bed with a black metal frame,0.623888,0.049827,13,True,0.045411
+16,a blue ceramic plate with a geometric pattern,0.655321,0.03838,8,False,0.044346
+17,a plain wooden salad bowl,0.723657,0.030774,6,True,0.13072
+18,a red pipe wrench,0.62515,0.055111,15,False,0.136513
+19,a Phillips screwdriver with a blue handle,0.625022,0.040053,10,False,0.138929
+20,a striped ceramic mug,0.766663,0.052135,14,False,0.093955

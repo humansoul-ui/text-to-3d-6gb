@@ -1,0 +1,41 @@
+item,backbone,ref_full,ref_object,clip_full,clip_object,imagereward_full,imagereward_object,frame_coverage_mean
+1,triposr,a round black metal wall clock,a wall clock,0.571169,0.597558,-2.100253,-1.57745,0.38754
+1,hunyuan,a round black metal wall clock,a wall clock,0.666228,0.69382,-1.508921,-0.961644,0.30249
+2,triposr,a square wooden wall clock with a geometric pattern,a wall clock,0.411318,0.551149,-2.274241,-2.271311,0.25927
+2,hunyuan,a square wooden wall clock with a geometric pattern,a wall clock,0.538084,0.630132,-2.239302,-1.914315,0.04398
+3,triposr,a tall glass candle holder,a candle holder,0.683758,0.688574,-0.54225,-1.70874,0.43108
+3,hunyuan,a tall glass candle holder,a candle holder,0.691894,0.72012,-1.330899,-1.429303,0.27605
+4,triposr,a black iron candle holder,a candle holder,0.602997,0.683784,-2.223858,-1.835106,0.3205
+4,hunyuan,a black iron candle holder,a candle holder,0.680207,0.752179,-2.13838,-0.636607,0.24243
+5,triposr,a tall green ceramic vase,a vase,0.526449,0.63936,-2.268859,-2.272664,0.42095
+5,hunyuan,a tall green ceramic vase,a vase,0.735883,0.804394,-2.213936,0.211407,0.22138
+6,triposr,a white vase with a striped pattern,a vase,0.637838,0.652541,-1.569787,-1.807796,0.36968
+6,hunyuan,a white vase with a striped pattern,a vase,0.82272,0.813573,0.473315,0.47609,0.32569
+7,triposr,a red leather lounge chair,a chair,0.63153,0.783169,-2.272106,-1.098991,0.33445
+7,hunyuan,a red leather lounge chair,a chair,0.67872,0.767409,-2.268003,-0.121374,0.37732
+8,triposr,a folding wooden chair,a chair,0.724615,0.748758,-1.961889,-0.961768,0.16022
+8,hunyuan,a folding wooden chair,a chair,0.779118,0.791144,-1.130963,0.636225,0.1654
+9,triposr,a yellow plastic tape measure,a tape measure,0.478564,0.538105,-2.263157,-2.270962,0.34262
+9,hunyuan,a yellow plastic tape measure,a tape measure,0.592506,0.665173,-2.276675,-2.204519,0.15773
+10,triposr,a plain green alarm clock,a clock,0.546966,0.590043,-2.252878,-1.592014,0.37071
+10,hunyuan,a plain green alarm clock,a clock,0.619852,0.642352,-2.178108,-0.904905,0.35064
+11,triposr,a white porcelain teapot with a floral pattern,a teapot,0.656229,0.724301,-1.879145,-1.201418,0.29191
+11,hunyuan,a white porcelain teapot with a floral pattern,a teapot,0.750159,0.848262,-1.486584,1.094668,0.16551
+12,triposr,a bronze horse figurine,a horse,0.730222,0.703166,-2.182402,-1.869745,0.28513
+12,hunyuan,a bronze horse figurine,a horse,0.736449,0.742506,-1.73053,-0.408304,0.21305
+13,triposr,a round marble table,a table,0.520788,0.541629,-2.268568,-2.270204,0.4386
+13,hunyuan,a round marble table,a table,0.494506,0.571382,-2.268828,-2.274707,0.8984
+14,triposr,a green three-seat fabric sofa,a sofa,0.413199,0.551403,-2.255292,-2.260613,0.24165
+14,hunyuan,a green three-seat fabric sofa,a sofa,0.498904,0.611273,-2.268129,-2.272,0.54406
+15,triposr,a double bed with a black metal frame,a bed,0.50836,0.616815,-2.268817,-2.269379,0.45751
+15,hunyuan,a double bed with a black metal frame,a bed,0.721868,0.662226,-2.16556,-1.892478,0.17641
+16,triposr,a blue ceramic plate with a geometric pattern,a plate,0.560221,0.639317,-2.272201,-2.030871,0.39102
+16,hunyuan,a blue ceramic plate with a geometric pattern,a plate,0.552392,0.683663,-2.268438,-2.233589,0.33174
+17,triposr,a plain wooden salad bowl,a bowl,0.564253,0.633889,-2.266871,-2.24082,0.36385
+17,hunyuan,a plain wooden salad bowl,a bowl,0.749312,0.764609,-2.259654,-0.759858,0.21991
+18,triposr,a red pipe wrench,a wrench,0.55988,0.627663,-2.268239,-2.276762,0.28821
+18,hunyuan,a red pipe wrench,a wrench,0.720073,0.764176,-2.279773,-1.403066,0.06159
+19,triposr,a Phillips screwdriver with a blue handle,a screwdriver,0.417319,0.565523,-2.260871,-2.267273,0.37026
+19,hunyuan,a Phillips screwdriver with a blue handle,a screwdriver,0.624191,0.704452,-2.272241,-2.187335,0.09318
+20,triposr,a striped ceramic mug,a mug,0.697624,0.690049,-1.919837,-1.538986,0.39119
+20,hunyuan,a striped ceramic mug,a mug,0.766969,0.784004,-2.057856,0.129019,0.35317

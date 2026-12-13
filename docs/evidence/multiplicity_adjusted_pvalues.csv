@@ -1,0 +1,19 @@
+comparison,metric,subset,n_pairs,mean_diff,p_exact,p_holm,p_bonferroni,survives_uncorrected_0.05,survives_holm_0.05,survives_bonferroni_0.05,freshly_computed,source
+cond2-cond1,clip_intent,EN_pairwise_complete_n19,19,-0.019011,0.072834,0.086793,0.36417,False,False,False,False,results/eval/paired_stats/20260906-191018/stats.csv
+cond3-cond1,clip_intent,EN_pairwise_complete_n20,20,-0.06067,0.001017,0.005085,0.005085,True,True,True,False,results/eval/paired_stats/20260906-191018/stats.csv
+cond4-cond1,clip_intent,EN_pairwise_complete_n20,20,-0.03935,0.004221,0.016884,0.021105,True,True,True,False,results/eval/paired_stats/20260906-191018/stats.csv
+cond3-cond2,clip_intent,EN_pairwise_complete_n19,19,-0.029737,0.028931,0.086793,0.144655,True,False,False,False,results/eval/paired_stats_ext/20260906-201245/stats.csv
+cond4-cond3,clip_intent,EN_pairwise_complete_n20,20,0.02132,0.03125,0.086793,0.15625,True,False,False,False,results/eval/paired_stats_ext/20260906-201245/stats.csv
+cond2-cond1,clip_selfconsistency,EN_pairwise_complete_n19,19,0.008721,1.0,1.0,1.0,False,False,False,True,"freshly computed (this script) via paired_stats._paired_row, unmodified, over scores_corrected.csv's existing clip_selfconsistency column"
+cond3-cond1,clip_selfconsistency,EN_pairwise_complete_n20,20,-0.039235,0.08255,0.24765,0.41275,False,False,False,True,"freshly computed (this script) via paired_stats._paired_row, unmodified, over scores_corrected.csv's existing clip_selfconsistency column"
+cond4-cond1,clip_selfconsistency,EN_pairwise_complete_n20,20,-0.0225,0.176853,0.353706,0.884265,False,False,False,True,"freshly computed (this script) via paired_stats._paired_row, unmodified, over scores_corrected.csv's existing clip_selfconsistency column"
+cond3-cond2,clip_selfconsistency,EN_pairwise_complete_n19,19,-0.037295,0.018082,0.09041,0.09041,True,False,False,False,results/eval/paired_stats_ext/20260906-201245/stats.csv
+cond4-cond3,clip_selfconsistency,EN_pairwise_complete_n20,20,0.016735,0.03125,0.125,0.15625,True,False,False,False,results/eval/paired_stats_ext/20260906-201245/stats.csv
+Hunyuan-TripoSR [all20],clip_full,all20,20,0.098837,2.7e-05,0.000189,0.000216,True,True,True,False,results/eval/paired_stats/20260906-191018/stats.csv
+Hunyuan-TripoSR [subset17_excl_2_13_14],clip_full,subset17_excl_2_13_14,17,0.105326,4.6e-05,0.00023,0.000368,True,True,True,False,results/eval/paired_stats/20260906-191018/stats.csv
+Hunyuan-TripoSR [all20],clip_object,all20,20,0.082503,4e-06,3.2e-05,3.2e-05,True,True,True,False,results/eval/paired_stats/20260906-191018/stats.csv
+Hunyuan-TripoSR [subset17_excl_2_13_14],clip_object,subset17_excl_2_13_14,17,0.087144,3.1e-05,0.000189,0.000248,True,True,True,False,results/eval/paired_stats/20260906-191018/stats.csv
+Hunyuan-TripoSR [all20],imagereward_full,all20,20,0.185103,0.089695,0.17939,0.71756,False,False,False,False,results/eval/paired_stats/20260906-191018/stats.csv
+Hunyuan-TripoSR [subset17_excl_2_13_14],imagereward_full,subset17_excl_2_13_14,17,0.216483,0.098373,0.17939,0.786984,False,False,False,False,results/eval/paired_stats/20260906-191018/stats.csv
+Hunyuan-TripoSR [all20],imagereward_object,all20,20,0.928314,4.8e-05,0.00023,0.000384,True,True,True,False,results/eval/paired_stats/20260906-191018/stats.csv
+Hunyuan-TripoSR [subset17_excl_2_13_14],imagereward_object,subset17_excl_2_13_14,17,1.072069,7.6e-05,0.00023,0.000608,True,True,True,False,results/eval/paired_stats/20260906-191018/stats.csv

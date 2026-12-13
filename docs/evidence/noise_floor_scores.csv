@@ -1,0 +1,121 @@
+item,seed,clip_intent,run_dir,source
+1,42,0.7452,(main ablation 20260901-105021),seed42_existing
+1,101,0.784195,results/baseline/20260906-204252-triposr-a-round-black-metal-wall-clock,task28_reuse
+1,202,0.789289,results/baseline/20260906-204435-triposr-a-round-black-metal-wall-clock,task28_reuse
+1,303,0.78863,results/baseline/20260906-204614-triposr-a-round-black-metal-wall-clock,task28_reuse
+1,404,0.759629,results/baseline/20260912-000230-triposr-a-round-black-metal-wall-clock,new
+1,505,0.664642,results/baseline/20260912-000434-triposr-a-round-black-metal-wall-clock,new
+2,42,0.4842,(main ablation 20260901-105021),seed42_existing
+2,101,0.662702,results/baseline/20260912-000643-triposr-a-square-wooden-wall-clock-with-a-geomet,new
+2,202,0.446402,results/baseline/20260912-000847-triposr-a-square-wooden-wall-clock-with-a-geomet,new
+2,303,0.413985,results/baseline/20260912-001048-triposr-a-square-wooden-wall-clock-with-a-geomet,new
+2,404,0.40103,results/baseline/20260912-001237-triposr-a-square-wooden-wall-clock-with-a-geomet,new
+2,505,0.485667,results/baseline/20260912-001435-triposr-a-square-wooden-wall-clock-with-a-geomet,new
+3,42,0.627,(main ablation 20260901-105021),seed42_existing
+3,101,0.638313,results/baseline/20260912-001624-triposr-a-tall-glass-candle-holder,new
+3,202,0.597095,results/baseline/20260912-001834-triposr-a-tall-glass-candle-holder,new
+3,303,0.677127,results/baseline/20260912-002035-triposr-a-tall-glass-candle-holder,new
+3,404,0.659977,results/baseline/20260912-002231-triposr-a-tall-glass-candle-holder,new
+3,505,0.588674,results/baseline/20260912-002426-triposr-a-tall-glass-candle-holder,new
+4,42,0.7643,(main ablation 20260901-105021),seed42_existing
+4,101,0.74599,results/baseline/20260912-002628-triposr-a-black-iron-candle-holder,new
+4,202,0.75523,results/baseline/20260912-002827-triposr-a-black-iron-candle-holder,new
+4,303,0.762795,results/baseline/20260912-003020-triposr-a-black-iron-candle-holder,new
+4,404,0.72017,results/baseline/20260912-003232-triposr-a-black-iron-candle-holder,new
+4,505,0.706627,results/baseline/20260912-003436-triposr-a-black-iron-candle-holder,new
+5,42,0.7135,(main ablation 20260901-105021),seed42_existing
+5,101,0.767029,results/baseline/20260906-204750-triposr-a-tall-green-ceramic-vase,task28_reuse
+5,202,0.772761,results/baseline/20260906-204931-triposr-a-tall-green-ceramic-vase,task28_reuse
+5,303,0.782361,results/baseline/20260906-205113-triposr-a-tall-green-ceramic-vase,task28_reuse
+5,404,0.830515,results/baseline/20260912-003628-triposr-a-tall-green-ceramic-vase,new
+5,505,0.832832,results/baseline/20260912-003838-triposr-a-tall-green-ceramic-vase,new
+6,42,0.7129,(main ablation 20260901-105021),seed42_existing
+6,101,0.684016,results/baseline/20260912-004045-triposr-a-white-vase-with-a-striped-pattern,new
+6,202,0.6793,results/baseline/20260912-004234-triposr-a-white-vase-with-a-striped-pattern,new
+6,303,0.71701,results/baseline/20260912-004420-triposr-a-white-vase-with-a-striped-pattern,new
+6,404,0.570778,results/baseline/20260912-004601-triposr-a-white-vase-with-a-striped-pattern,new
+6,505,0.716076,results/baseline/20260912-004750-triposr-a-white-vase-with-a-striped-pattern,new
+7,42,0.7859,(main ablation 20260901-105021),seed42_existing
+7,101,0.783174,results/baseline/20260912-004958-triposr-a-red-leather-lounge-chair,new
+7,202,0.769042,results/baseline/20260912-005153-triposr-a-red-leather-lounge-chair,new
+7,303,0.793186,results/baseline/20260912-005409-triposr-a-red-leather-lounge-chair,new
+7,404,0.780751,results/baseline/20260912-005605-triposr-a-red-leather-lounge-chair,new
+7,505,0.775052,results/baseline/20260912-005751-triposr-a-red-leather-lounge-chair,new
+8,42,0.8043,(main ablation 20260901-105021),seed42_existing
+8,101,0.792654,results/baseline/20260912-005941-triposr-a-folding-wooden-chair,new
+8,202,0.812416,results/baseline/20260912-010206-triposr-a-folding-wooden-chair,new
+8,303,0.825573,results/baseline/20260912-010355-triposr-a-folding-wooden-chair,new
+8,404,0.835566,results/baseline/20260912-010605-triposr-a-folding-wooden-chair,new
+8,505,0.80205,results/baseline/20260912-010750-triposr-a-folding-wooden-chair,new
+9,42,0.6604,(main ablation 20260901-105021),seed42_existing
+9,101,0.643771,results/baseline/20260906-205256-triposr-a-yellow-plastic-tape-measure,task28_reuse
+9,202,0.684521,results/baseline/20260906-205431-triposr-a-yellow-plastic-tape-measure,task28_reuse
+9,303,0.687045,results/baseline/20260906-205613-triposr-a-yellow-plastic-tape-measure,task28_reuse
+9,404,0.628477,results/baseline/20260912-010950-triposr-a-yellow-plastic-tape-measure,new
+9,505,0.526671,results/baseline/20260912-011130-triposr-a-yellow-plastic-tape-measure,new
+10,42,0.7778,(main ablation 20260901-105021),seed42_existing
+10,101,0.796045,results/baseline/20260912-011315-triposr-a-plain-green-alarm-clock,new
+10,202,0.786803,results/baseline/20260912-011453-triposr-a-plain-green-alarm-clock,new
+10,303,0.804258,results/baseline/20260912-011629-triposr-a-plain-green-alarm-clock,new
+10,404,0.763316,results/baseline/20260912-011820-triposr-a-plain-green-alarm-clock,new
+10,505,0.756925,results/baseline/20260912-012010-triposr-a-plain-green-alarm-clock,new
+11,42,0.7533,(main ablation 20260901-105021),seed42_existing
+11,101,0.777372,results/baseline/20260912-012155-triposr-a-white-porcelain-teapot-with-a-floral-p,new
+11,202,0.739412,results/baseline/20260912-012343-triposr-a-white-porcelain-teapot-with-a-floral-p,new
+11,303,0.792925,results/baseline/20260912-012539-triposr-a-white-porcelain-teapot-with-a-floral-p,new
+11,404,0.781924,results/baseline/20260912-012719-triposr-a-white-porcelain-teapot-with-a-floral-p,new
+11,505,0.77055,results/baseline/20260912-012855-triposr-a-white-porcelain-teapot-with-a-floral-p,new
+12,42,0.7714,(main ablation 20260901-105021),seed42_existing
+12,101,0.708442,results/baseline/20260912-013036-triposr-a-bronze-horse-figurine,new
+12,202,0.777995,results/baseline/20260912-013208-triposr-a-bronze-horse-figurine,new
+12,303,0.699616,results/baseline/20260912-013339-triposr-a-bronze-horse-figurine,new
+12,404,0.753326,results/baseline/20260912-013538-triposr-a-bronze-horse-figurine,new
+12,505,0.68914,results/baseline/20260912-013728-triposr-a-bronze-horse-figurine,new
+13,42,0.5193,(main ablation 20260901-105021),seed42_existing
+13,101,0.688735,results/baseline/20260912-013919-triposr-a-round-marble-table,new
+13,202,0.546112,results/baseline/20260912-014057-triposr-a-round-marble-table,new
+13,303,0.539718,results/baseline/20260912-014233-triposr-a-round-marble-table,new
+13,404,0.532959,results/baseline/20260912-014429-triposr-a-round-marble-table,new
+13,505,0.578056,results/baseline/20260912-014619-triposr-a-round-marble-table,new
+14,42,0.4455,(main ablation 20260901-105021),seed42_existing
+14,101,0.705386,results/baseline/20260906-205804-triposr-a-green-three-seat-fabric-sofa,task28_reuse
+14,202,0.664098,results/baseline/20260906-205956-triposr-a-green-three-seat-fabric-sofa,task28_reuse
+14,303,0.429588,results/baseline/20260906-210133-triposr-a-green-three-seat-fabric-sofa,task28_reuse
+14,404,0.425849,results/baseline/20260912-014810-triposr-a-green-three-seat-fabric-sofa,new
+14,505,0.717823,results/baseline/20260912-014949-triposr-a-green-three-seat-fabric-sofa,new
+15,42,0.5624,(main ablation 20260901-105021),seed42_existing
+15,101,0.579559,results/baseline/20260912-015129-triposr-a-double-bed-with-a-black-metal-frame,new
+15,202,0.642399,results/baseline/20260912-015310-triposr-a-double-bed-with-a-black-metal-frame,new
+15,303,0.620739,results/baseline/20260912-015449-triposr-a-double-bed-with-a-black-metal-frame,new
+15,404,0.702464,results/baseline/20260912-015640-triposr-a-double-bed-with-a-black-metal-frame,new
+15,505,0.635768,results/baseline/20260912-015814-triposr-a-double-bed-with-a-black-metal-frame,new
+16,42,0.6848,(main ablation 20260901-105021),seed42_existing
+16,101,0.59869,results/baseline/20260912-015945-triposr-a-blue-ceramic-plate-with-a-geometric-pa,new
+16,202,0.642269,results/baseline/20260912-020122-triposr-a-blue-ceramic-plate-with-a-geometric-pa,new
+16,303,0.695974,results/baseline/20260912-020254-triposr-a-blue-ceramic-plate-with-a-geometric-pa,new
+16,404,0.682171,results/baseline/20260912-020442-triposr-a-blue-ceramic-plate-with-a-geometric-pa,new
+16,505,0.628024,results/baseline/20260912-020610-triposr-a-blue-ceramic-plate-with-a-geometric-pa,new
+17,42,0.721,(main ablation 20260901-105021),seed42_existing
+17,101,0.68375,results/baseline/20260912-020802-triposr-a-plain-wooden-salad-bowl,new
+17,202,0.755679,results/baseline/20260912-020947-triposr-a-plain-wooden-salad-bowl,new
+17,303,0.764333,results/baseline/20260912-021119-triposr-a-plain-wooden-salad-bowl,new
+17,404,0.709443,results/baseline/20260912-021250-triposr-a-plain-wooden-salad-bowl,new
+17,505,0.707734,results/baseline/20260912-021422-triposr-a-plain-wooden-salad-bowl,new
+18,42,0.6233,(main ablation 20260901-105021),seed42_existing
+18,101,0.67585,results/baseline/20260906-210316-triposr-a-red-pipe-wrench,task28_reuse
+18,202,0.693607,results/baseline/20260906-210451-triposr-a-red-pipe-wrench,task28_reuse
+18,303,0.557398,results/baseline/20260906-210623-triposr-a-red-pipe-wrench,task28_reuse
+18,404,0.632835,results/baseline/20260912-021556-triposr-a-red-pipe-wrench,new
+18,505,0.56791,results/baseline/20260912-021730-triposr-a-red-pipe-wrench,new
+19,42,0.647,(main ablation 20260901-105021),seed42_existing
+19,101,0.673405,results/baseline/20260912-021908-triposr-a-phillips-screwdriver-with-a-blue-handl,new
+19,202,0.645746,results/baseline/20260912-022041-triposr-a-phillips-screwdriver-with-a-blue-handl,new
+19,303,0.571385,results/baseline/20260912-022214-triposr-a-phillips-screwdriver-with-a-blue-handl,new
+19,404,0.630686,results/baseline/20260912-022345-triposr-a-phillips-screwdriver-with-a-blue-handl,new
+19,505,0.581907,results/baseline/20260912-022523-triposr-a-phillips-screwdriver-with-a-blue-handl,new
+20,42,0.7118,(main ablation 20260901-105021),seed42_existing
+20,101,0.778448,results/baseline/20260912-022655-triposr-a-striped-ceramic-mug,new
+20,202,0.703663,results/baseline/20260912-022836-triposr-a-striped-ceramic-mug,new
+20,303,0.764731,results/baseline/20260912-023011-triposr-a-striped-ceramic-mug,new
+20,404,0.802842,results/baseline/20260912-023149-triposr-a-striped-ceramic-mug,new
+20,505,0.838495,results/baseline/20260912-023320-triposr-a-striped-ceramic-mug,new
